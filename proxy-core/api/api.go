@@ -1222,34 +1222,73 @@ func (s *Server) handleBundleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	for _, sk := range res.Skipped {
+		log.Printf("api: bundle %q: skipping %s (%s), kept on disk", res.Name, sk.File, sk.Reason)
+	}
+
 	// Patch config.yaml to add the new source. Best-effort; we use
 	// go.yaml.in/yaml/v3 to preserve as much structure as we can but the
 	// resulting file may have re-ordered keys.
-	if err := s.addSourceToConfig(res); err != nil {
+	enabled, err := s.addSourceToConfig(res)
+	if err != nil {
 		log.Printf("api: bundle extracted but config.yaml patch failed: %v", err)
 		writeJSON(w, map[string]interface{}{
-			"ok":      true,
-			"result":  res,
-			"warning": "extracted but config.yaml not updated: " + err.Error(),
-			"note":    "Add the source manually under subscription.sources, then restart moav-client.",
+			"ok":               true,
+			"result":           res,
+			"sidecars_enabled": []string{},
+			"warning":          "extracted but config.yaml not updated: " + err.Error(),
+			"note":             "Add the source manually under subscription.sources, then restart moav-client.",
 		})
 		return
 	}
 
-	log.Printf("api: imported bundle %q (%d files) — restart proxy-core to load",
-		res.Name, len(res.Files))
-	writeJSON(w, map[string]interface{}{
-		"ok":     true,
-		"result": res,
-		"note":   "Bundle imported and registered in config.yaml. Restart moav-client (or docker compose restart proxy-core) to load the new endpoints.",
-	})
+	missing := s.startEnabledSidecars(enabled)
+
+	log.Printf("api: imported bundle %q (%d files, sidecars enabled: %v) — restart proxy-core to load",
+		res.Name, len(res.Files), enabled)
+	resp := map[string]interface{}{
+		"ok":               true,
+		"result":           res,
+		"sidecars_enabled": enabled,
+		"note":             "Bundle imported and registered in config.yaml. Restart moav-client (or docker compose restart proxy-core) to load the new endpoints.",
+	}
+	if len(missing) > 0 {
+		resp["sidecars_missing"] = missing
+		resp["note"] = resp["note"].(string) + " These sidecars have no container yet — build each with: moav-client sidecar add <kind>."
+	}
+	writeJSON(w, resp)
 }
 
-// addSourceToConfig appends a new subscription.sources entry corresponding
-// to the just-extracted bundle. If masterdns parameters were detected, also
-// updates sidecars.masterdns.config (without enabling — user decides).
-func (s *Server) addSourceToConfig(res *bundles.Result) error {
-	return editYAMLFile(s.configPath(), func(root yamlMap) error {
+// startEnabledSidecars starts the container of each sidecar the import switched
+// on, the same way the dashboard toggle does, and returns the kinds whose image
+// was never built (start is a no-op for those, and their endpoints would fail
+// probing).
+func (s *Server) startEnabledSidecars(kinds []string) []string {
+	if len(kinds) == 0 || !dockerctl.Available() {
+		return nil
+	}
+	var missing []string
+	for _, kind := range kinds {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		id, err := dockerctl.New().FindContainerByService(ctx, dockerctl.SidecarDockerService(kind))
+		cancel()
+		if err == nil && id == "" {
+			missing = append(missing, kind)
+			continue
+		}
+		go s.controlSidecarContainer(kind, true)
+	}
+	return missing
+}
+
+// addSourceToConfig registers the extracted bundle as subscription.sources
+// entry res.Name (replacing an existing entry of that name, so a re-import is a
+// no-op) and wires + enables every sidecar the bundle carried a config for. It
+// returns the sidecars this call switched on; re-enabling one the user had
+// turned off is intended, since an import is an explicit request to use it.
+func (s *Server) addSourceToConfig(res *bundles.Result) ([]string, error) {
+	enabled := []string{}
+	err := editYAMLFile(s.configPath(), func(root yamlMap) error {
 		srcs := root.child("subscription").seq("sources")
 		entry := map[string]any{"name": res.Name}
 		if res.SubscriptionPath != "" {
@@ -1258,15 +1297,28 @@ func (s *Server) addSourceToConfig(res *bundles.Result) error {
 		if res.WireGuardConfPath != "" {
 			entry["wireguard_files"] = []any{relativeIfPossible(res.WireGuardConfPath)}
 		}
-		srcs.Content = append(srcs.Content, yamlNodeOf(entry))
+		replaced := false
+		for i, item := range srcs.Content {
+			if item.Kind == yaml.MappingNode && (yamlMap{item}).scalarString("name") == res.Name {
+				srcs.Content[i] = yamlNodeOf(entry)
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			srcs.Content = append(srcs.Content, yamlNodeOf(entry))
+		}
 
-		// Wire sidecar configs the bundle carried (without enabling — the user
-		// decides). sidecarCfg returns the config sub-mapping for a kind,
-		// creating the sidecars.<kind>.config path as needed and tagging it with
-		// the source bundle so the dashboard can attribute it back (Sources tab
-		// tags + the sidecar endpoint's source label).
+		// The config.source tag lets the dashboard attribute the sidecar back
+		// to this bundle (Sources tab tags + the sidecar endpoint's label).
 		sidecarCfg := func(kind string) yamlMap {
-			c := root.child("sidecars").child(kind).child("config")
+			sc := root.child("sidecars").child(kind)
+			var on bool
+			if n := sc.get("enabled"); n == nil || n.Decode(&on) != nil || !on {
+				sc.set("enabled", true)
+				enabled = append(enabled, kind)
+			}
+			c := sc.child("config")
 			c.set("source", res.Name)
 			return c
 		}
@@ -1286,6 +1338,10 @@ func (s *Server) addSourceToConfig(res *bundles.Result) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return enabled, nil
 }
 
 // handleExposure reads/writes the .env file that docker-compose uses to
