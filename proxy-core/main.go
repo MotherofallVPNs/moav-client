@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"flag"
 	"log"
 	"os"
@@ -293,8 +292,9 @@ func main() {
 			if outPath == "" {
 				outPath = "data/singbox.json"
 			}
-			changed, werr := writeConfigIfChanged(outPath, jsonBytes)
+			changed, werr := commitConfig(outPath, jsonBytes, "singbox", singboxCore.check)
 			if werr != nil {
+				// Endpoints stay unpinned and sing-box keeps its last good config.
 				log.Printf("singbox: %v", werr)
 			} else {
 				log.Printf("singbox: wrote %d-endpoint config to %s (dial via %s, changed=%v)", len(endpoints), outPath, cfg.Singbox.DialHost, changed)
@@ -327,7 +327,7 @@ func main() {
 			if outPath == "" {
 				outPath = "data/xray.json"
 			}
-			changed, werr := writeConfigIfChanged(outPath, jsonBytes)
+			changed, werr := commitConfig(outPath, jsonBytes, "xray", xrayCore.check)
 			if werr != nil {
 				log.Printf("xray: %v", werr)
 			} else {
@@ -524,26 +524,6 @@ func envPort(envFile map[string]string, key string, fallback int) int {
 		}
 	}
 	return p
-}
-
-// writeConfigIfChanged atomically writes content to path via .tmp + rename.
-// Returns (changed, err) where `changed` is true iff the new bytes differ
-// from what was already on disk — callers use this to decide whether to
-// kick a downstream container (sing-box / xray) into restart so it reloads.
-func writeConfigIfChanged(path string, content []byte) (bool, error) {
-	newHash := sha256.Sum256(content)
-	var oldHash [32]byte
-	if old, err := os.ReadFile(path); err == nil {
-		oldHash = sha256.Sum256(old)
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, content, 0o644); err != nil {
-		return false, err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return false, err
-	}
-	return oldHash != newHash, nil
 }
 
 // maybeRestartContainer issues a docker restart against the named

@@ -51,10 +51,40 @@ unknown) are returned unchanged — no `socks5_addr` — so the balancer's
 legacy path tries to SOCKS5 the upstream directly (which usually fails and
 trips the failover loop). They still get probed via raw TCP to ep.Address.
 
-`main.go` writes the generated JSON atomically (`os.WriteFile` to `.tmp` +
-`os.Rename`) to `cfg.Singbox.OutputPath` (default `data/singbox.json`). The
+`main.go` writes the generated JSON atomically (candidate file, config check,
+then `os.Rename`) to `cfg.Singbox.OutputPath` (default `data/singbox.json`). The
 sing-box sidecar container waits for that file before launching
 (`docker-compose.yml` entrypoint loop).
+
+### Field validation and the config check
+
+Each core loads one file for every endpoint, so one value it refuses stops
+every exit. Both generators therefore validate fields through
+`proxy-core/fieldcheck` and either normalise them or drop the endpoint
+(returned without `socks5_addr`, with a `dropping ep-N` log line):
+
+| Field | Rule |
+|---|---|
+| `flow` | sing-box: only `xtls-rprx-vision`; Xray: also `xtls-rprx-vision-udp443`. Anything else is emitted as no flow. |
+| `fp` | lower-cased; empty, `random` and anything outside `chrome firefox safari edge ios android 360 qq randomized` become `chrome` |
+| Reality | uTLS always on; `pbk` must be base64 of 32 bytes (re-encoded as base64url), `sid` hex of at most 16 chars, else drop |
+| server / port | non-empty host and port 1-65535, else drop |
+| ws / http / httpupgrade path (sing-box) | must survive URL-path unescaping, else drop |
+| TUIC (sing-box) | uuid must be a UUID (else drop); unknown congestion / relay mode omitted |
+| Shadowsocks (sing-box) | method must be in sing-box's set; 2022 keys must be base64 of the method's key size, else drop |
+| Hysteria2 obfs (sing-box) | only `salamander` with a password, else drop |
+| VLESS (Xray) | `encryption` must be `none` or `mlkem768x25519plus.*`; no TLS/Reality only to a private IP; unknown xhttp `mode` becomes `auto` |
+| listen ports | allocation stops at 65535; the rest stay unpinned |
+
+As a backstop, `main.go` writes the generated file as `<name>.candidate.json`
+and runs `sing-box check` / `xray run -test` on it before renaming it over the
+live config: with a local binary if one is on `PATH`, otherwise through
+`docker exec` in the running sidecar container (which sees the same `data/`
+dir). If the check fails, the live config is left untouched, the new one is
+kept as `<path>.rejected`, the error is logged, and endpoints are not pinned
+to that core for this run. Without a docker socket, a reachable sidecar
+container or a shared `data/` mount, the check is skipped with one log line
+and the config is written as before.
 
 There is no circular dependency: sing-box's entrypoint spins on
 `[ -s /etc/sing-box/singbox.json ]` so proxy-core can start first, drop the

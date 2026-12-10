@@ -8,6 +8,8 @@ import (
 	"github.com/MotherofallVPNs/moav-client/proxy-core/subscription"
 )
 
+const testPBK = "Bjr3tPU92HkYgcTxI0a0EQLeNnk48qvNr_o-Tewlayw"
+
 func TestHandlesEndpoint(t *testing.T) {
 	cases := []struct {
 		ep   subscription.Endpoint
@@ -58,7 +60,7 @@ func TestGenerate_VLESS_XHTTP_Reality(t *testing.T) {
 				"net":      "xhttp",
 				"security": "reality",
 				"sni":      "example.com",
-				"pbk":      "RealityPubKeyTest",
+				"pbk":      testPBK,
 				"sid":      "deadbeef",
 				"fp":       "chrome",
 			},
@@ -112,7 +114,7 @@ func TestGenerate_VLESS_XHTTP_Reality(t *testing.T) {
 	for _, expect := range []string{
 		`"network": "xhttp"`,
 		`"security": "reality"`,
-		`"publicKey": "RealityPubKeyTest"`,
+		`"publicKey": "` + testPBK + `"`,
 		`"shortId": "deadbeef"`,
 	} {
 		if !strings.Contains(body, expect) {

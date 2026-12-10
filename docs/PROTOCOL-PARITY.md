@@ -15,7 +15,7 @@ local SOCKS5 the balancer dials:
    anytls, ss, hysteria2, vmess, tuic` outbounds, plus `wireguard` via the
    modern `endpoints[]` block. Transports: `tcp, ws, grpc, http/h2, httpupgrade`.
 2. **xray core** (`proxy-core/xray/generator.go`) — the endpoints sing-box can't
-   speak: `vless` over `xhttp`/`splithttp`/`raw` (Reality or TLS), and `mtproxy`.
+   speak: `vless` over `xhttp`/`splithttp`/`raw` (Reality or TLS).
 3. **sidecars** (`proxy-core/sidecars/`) — a per-protocol helper container, each
    with its own SOCKS5: MasterDNS `:5300`, dnstt `:5301`, Slipstream `:5302`,
    Psiphon `:5400`, Tor `:9150`, AmneziaWG `:5500`, TrustTunnel `:5600`.
@@ -32,7 +32,7 @@ local SOCKS5 the balancer dials:
 | XHTTP (VLESS+XHTTP+Reality) | ✅ | xray `xhttpSettings` | sing-box deliberately rejects xhttp → routed to xray |
 | CDN (VLESS+WS via Cloudflare) | ✅ | sing-box `ws` transport | full |
 | WireGuard | ✅ | sing-box `endpoints[]` wireguard | full |
-| telemt (Telegram MTProxy) | ✅ | xray `mtproto` outbound | parses tg:// / mtproxy:// / t.me/proxy |
+| telemt (Telegram MTProxy) | ❌ | — | parses tg:// / mtproxy:// / t.me/proxy, but neither core has an mtproto outbound (Xray removed it), so the endpoint is skipped with a log line ([#60](https://github.com/MotherofallVPNs/moav-client/issues/60)) |
 | AmneziaWG | ✅ | sidecar `:5500` | needs the user's `awg0.conf` (from bundle); sing-box can't dial AWG |
 | MasterDNS | ✅ | sidecar `:5300` | bundle `masterdns-instructions.txt` → `writeMasterDNS` |
 | TrustTunnel | ✅ | sidecar `:5600` | bundle `trusttunnel.toml` → `writeTrustTunnel` |
