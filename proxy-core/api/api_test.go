@@ -372,6 +372,21 @@ func TestBundleUpload_EnablesSuppliedSidecarsAndReportsSkipped(t *testing.T) {
 	}
 }
 
+func TestStartEnabledSidecars_SubsetOfInput(t *testing.T) {
+	// Docker is absent in CI and present on some dev machines; both are valid.
+	// What must hold either way: no panic, and every reported kind was asked for.
+	s := &Server{}
+	if got := s.startEnabledSidecars(nil); got != nil {
+		t.Fatalf("no kinds: want nil, got %v", got)
+	}
+	in := []string{"amneziawg", "masterdns"}
+	for _, kind := range s.startEnabledSidecars(in) {
+		if kind != in[0] && kind != in[1] {
+			t.Fatalf("reported a kind that was not requested: %q", kind)
+		}
+	}
+}
+
 func TestBundleUpload_NoSidecarConfigsEnablesNothing(t *testing.T) {
 	t.Chdir(t.TempDir())
 	cfgPath := filepath.Join(".", "config.yaml")

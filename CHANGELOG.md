@@ -9,7 +9,8 @@ All notable changes to moav-client are documented here. Format loosely follows
 - **Bundle import enables the sidecars it configures.** MasterDNS, AmneziaWG and
   TrustTunnel configs from an imported bundle were written with `enabled: false`,
   so their endpoints never appeared until toggled by hand. Import now enables
-  each sidecar the bundle supplies and lists them in `sidecars_enabled`;
+  each sidecar the bundle supplies, starts its container, and lists them in
+  `sidecars_enabled` (`sidecars_missing` names any whose image was never built);
   re-importing the same bundle leaves `config.yaml` unchanged.
 - **Bundle import reports the `-wgws.conf` it skips.** The WG-over-wstunnel conf
   was dropped silently; it now stays on disk and appears in the import result's

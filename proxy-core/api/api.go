@@ -1242,14 +1242,43 @@ func (s *Server) handleBundleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	missing := s.startEnabledSidecars(enabled)
+
 	log.Printf("api: imported bundle %q (%d files, sidecars enabled: %v) — restart proxy-core to load",
 		res.Name, len(res.Files), enabled)
-	writeJSON(w, map[string]interface{}{
+	resp := map[string]interface{}{
 		"ok":               true,
 		"result":           res,
 		"sidecars_enabled": enabled,
 		"note":             "Bundle imported and registered in config.yaml. Restart moav-client (or docker compose restart proxy-core) to load the new endpoints.",
-	})
+	}
+	if len(missing) > 0 {
+		resp["sidecars_missing"] = missing
+		resp["note"] = resp["note"].(string) + " These sidecars have no container yet — build each with: moav-client sidecar add <kind>."
+	}
+	writeJSON(w, resp)
+}
+
+// startEnabledSidecars starts the container of each sidecar the import switched
+// on, the same way the dashboard toggle does, and returns the kinds whose image
+// was never built (start is a no-op for those, and their endpoints would fail
+// probing).
+func (s *Server) startEnabledSidecars(kinds []string) []string {
+	if len(kinds) == 0 || !dockerctl.Available() {
+		return nil
+	}
+	var missing []string
+	for _, kind := range kinds {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		id, err := dockerctl.New().FindContainerByService(ctx, dockerctl.SidecarDockerService(kind))
+		cancel()
+		if err == nil && id == "" {
+			missing = append(missing, kind)
+			continue
+		}
+		go s.controlSidecarContainer(kind, true)
+	}
+	return missing
 }
 
 // addSourceToConfig registers the extracted bundle as subscription.sources

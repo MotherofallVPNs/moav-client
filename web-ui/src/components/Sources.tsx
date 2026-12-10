@@ -95,6 +95,7 @@ interface UploadResult {
     skipped?: { file: string; reason: string }[];
   };
   sidecars_enabled?: string[];
+  sidecars_missing?: string[];
   note?: string;
   warning?: string;
 }
@@ -439,6 +440,12 @@ export default function Sources({ refreshTick }: Props) {
             <div>
               sidecars enabled:{" "}
               <span style={{ color: theme.green }}>{lastUpload.sidecars_enabled.join(", ")}</span>
+            </div>
+          )}
+          {!!lastUpload.sidecars_missing?.length && (
+            <div style={{ color: theme.yellow }}>
+              no container yet for {lastUpload.sidecars_missing.join(", ")} — build with{" "}
+              <code>moav-client sidecar add &lt;kind&gt;</code>
             </div>
           )}
           {lastUpload.result.skipped?.map((sk) => (

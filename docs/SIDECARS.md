@@ -18,7 +18,9 @@ Bundle import (Configs tab, `POST /api/bundles`) wires the config for
 MasterDNS, AmneziaWG and TrustTunnel and sets `enabled: true` on each one the
 bundle supplies, including one you had switched off; other sidecars are left
 as they are. The response lists the sidecars it switched on in
-`sidecars_enabled`. Members the client cannot use yet stay extracted under
+`sidecars_enabled`, starts each one's container, and reports in
+`sidecars_missing` any whose image was never built (`moav-client sidecar add
+<kind>`). Members the client cannot use yet stay extracted under
 `data/<name>/` and are reported in `result.skipped` (`{file, reason}`); today
 that is `*-wgws.conf` (WG-over-wstunnel, no client transport yet). Reload to
 apply.
