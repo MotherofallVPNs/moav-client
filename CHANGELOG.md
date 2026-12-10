@@ -6,6 +6,17 @@ All notable changes to moav-client are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- **One bad endpoint no longer takes down every sing-box or Xray exit**
+  ([#60](https://github.com/MotherofallVPNs/moav-client/issues/60)). Both
+  cores read one config file for all endpoints, and the generators copied
+  subscription fields through unchecked, so a single `flow=xtls-rprx-vision-udp443`,
+  `fp=unsafe`, Reality link without `fp`, malformed `pbk`/`sid`, out-of-range
+  port or `%..` in a ws path made the core refuse to start. The generators now
+  normalise or drop such endpoints (rules in `docs/ARCHITECTURE.md`), and
+  proxy-core runs `sing-box check` / `xray run -test` on the new file before
+  replacing the running one. A rejected config is kept as `<path>.rejected`
+  and the previous one stays live. MTProxy endpoints are now skipped: Xray has
+  no `mtproto` outbound, and emitting one stopped Xray for every xhttp endpoint.
 - **`/api/stats` no longer races with live traffic.** `Stats.Snapshot` copied
   each endpoint's counters with a plain struct copy while the tunnels updated
   them with `sync/atomic`, a data race the detector caught intermittently in CI

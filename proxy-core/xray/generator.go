@@ -12,11 +12,15 @@ package xray
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 
+	"github.com/MotherofallVPNs/moav-client/proxy-core/fieldcheck"
 	"github.com/MotherofallVPNs/moav-client/proxy-core/subscription"
 )
 
@@ -44,7 +48,8 @@ func HandlesEndpoint(ep subscription.Endpoint) bool {
 	if ep.Protocol == "sidecar" {
 		return false
 	}
-	// Telegram MTProxy lives only on Xray (sing-box has no mtproto outbound).
+	// Neither core has an mtproto outbound (Xray dropped it), so MTProxy
+	// endpoints are claimed here only to be skipped with a log line.
 	if ep.Protocol == "mtproxy" {
 		return true
 	}
@@ -83,16 +88,22 @@ func Generate(eps []subscription.Endpoint, cfg Config) (jsonBytes []byte, update
 	var routeRules []map[string]any
 
 	port := cfg.BasePort
+	exhausted := 0
 	for i := range updated {
 		ep := updated[i]
 		if !HandlesEndpoint(ep) {
 			continue
 		}
-		ob, ok := outboundFromEndpoint(ep)
-		if !ok {
+		tag := fmt.Sprintf("ep-%d", i)
+		ob, err := outboundFromEndpoint(ep)
+		if err != nil {
+			log.Printf("xray: dropping %s (%s): %v", tag, ep.ID, err)
 			continue
 		}
-		tag := fmt.Sprintf("ep-%d", i)
+		if port > 65535 {
+			exhausted++
+			continue
+		}
 		ob["tag"] = "out-" + tag
 
 		inbound := map[string]any{
@@ -116,6 +127,9 @@ func Generate(eps []subscription.Endpoint, cfg Config) (jsonBytes []byte, update
 		updated[i].Config = ensureConfigMap(updated[i].Config)
 		updated[i].Config["socks5_addr"] = net.JoinHostPort(cfg.DialHost, strconv.Itoa(port))
 		port++
+	}
+	if exhausted > 0 {
+		log.Printf("xray: port range exhausted after %d endpoints; remaining %d endpoints left unpinned", len(inbounds), exhausted)
 	}
 
 	if len(outbounds) == 0 {
@@ -153,24 +167,22 @@ func ensureConfigMap(m map[string]string) map[string]string {
 }
 
 // outboundFromEndpoint maps an endpoint to an Xray outbound. Only VLESS with
-// Xray-specific transports is implemented at the moment — that's the case
-// the user actually hits in MoaV bundles.
-func outboundFromEndpoint(ep subscription.Endpoint) (map[string]any, bool) {
-	host, port, err := splitHostPort(ep.Address)
+// Xray-specific transports is implemented. An error means a field would make
+// Xray reject the whole config, so the endpoint must be dropped.
+func outboundFromEndpoint(ep subscription.Endpoint) (map[string]any, error) {
+	host, port, err := fieldcheck.HostPort(ep.Address)
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
-	var ob map[string]any
-	switch ep.Protocol {
-	case "vless":
-		ob = vlessOutbound(ep, host, port)
-	case "mtproxy":
-		ob = mtproxyOutbound(ep, host, port)
-	default:
-		return nil, false
+	if ep.Protocol != "vless" {
+		return nil, fmt.Errorf("xray has no %s outbound", ep.Protocol)
+	}
+	ob, err := vlessOutbound(ep, host, port)
+	if err != nil {
+		return nil, err
 	}
 	applySpoof(ob, ep)
-	return ob, true
+	return ob, nil
 }
 
 // applySpoof rewrites a vless outbound's vnext[0].address/port to the
@@ -185,7 +197,7 @@ func applySpoof(ob map[string]any, ep subscription.Endpoint) {
 	if ep.Config["security"] == "reality" {
 		return
 	}
-	host, port, err := splitHostPort(via)
+	host, port, err := fieldcheck.HostPort(via)
 	if err != nil {
 		return
 	}
@@ -193,49 +205,26 @@ func applySpoof(ob map[string]any, ep subscription.Endpoint) {
 	if settings == nil {
 		return
 	}
-	// vless outbound shape: settings.vnext[0].address/port
 	if vnext, _ := settings["vnext"].([]any); len(vnext) > 0 {
 		if first, _ := vnext[0].(map[string]any); first != nil {
 			first["address"] = host
 			first["port"] = port
 		}
 	}
-	// mtproto outbound shape: settings.servers[0].address/port
-	if servers, _ := settings["servers"].([]any); len(servers) > 0 {
-		if first, _ := servers[0].(map[string]any); first != nil {
-			first["address"] = host
-			first["port"] = port
-		}
-	}
 }
 
-// mtproxyOutbound builds the Xray mtproto outbound entry.
-func mtproxyOutbound(ep subscription.Endpoint, host string, port int) map[string]any {
-	secret := ep.Config["secret"]
-	return map[string]any{
-		"protocol": "mtproto",
-		"settings": map[string]any{
-			"servers": []any{
-				map[string]any{
-					"address": host,
-					"port":    port,
-					"users": []any{
-						map[string]any{"secret": secret},
-					},
-				},
-			},
-		},
-	}
-}
-
-func vlessOutbound(ep subscription.Endpoint, host string, port int) map[string]any {
+func vlessOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, error) {
 	c := ep.Config
+	encryption := defaultStr(c["encryption"], "none")
+	if encryption != "none" && !strings.HasPrefix(encryption, "mlkem768x25519plus.") {
+		return nil, errors.New("vless: unsupported encryption")
+	}
 	user := map[string]any{
 		"id":         c["uuid"],
-		"encryption": defaultStr(c["encryption"], "none"),
+		"encryption": encryption,
 	}
-	if c["flow"] != "" {
-		user["flow"] = c["flow"]
+	if f := fieldcheck.XrayFlow(c["flow"]); f != "" {
+		user["flow"] = f
 	}
 
 	streamSettings := map[string]any{
@@ -248,11 +237,18 @@ func vlessOutbound(ep subscription.Endpoint, host string, port int) map[string]a
 	// Reality / TLS.
 	switch c["security"] {
 	case "reality":
+		pbk, err := fieldcheck.RealityPublicKey(c["pbk"])
+		if err != nil {
+			return nil, err
+		}
+		if err := fieldcheck.RealityShortID(c["sid"]); err != nil {
+			return nil, err
+		}
 		streamSettings["security"] = "reality"
 		streamSettings["realitySettings"] = map[string]any{
 			"serverName":  c["sni"],
-			"fingerprint": defaultStr(normFP(c["fp"]), "chrome"),
-			"publicKey":   c["pbk"],
+			"fingerprint": fieldcheck.Fingerprint(c["fp"]),
+			"publicKey":   pbk,
 			"shortId":     c["sid"],
 			"spiderX":     "/",
 		}
@@ -260,12 +256,17 @@ func vlessOutbound(ep subscription.Endpoint, host string, port int) map[string]a
 		streamSettings["security"] = "tls"
 		tlsCfg := map[string]any{
 			"serverName":  c["sni"],
-			"fingerprint": defaultStr(normFP(c["fp"]), "chrome"),
+			"fingerprint": fieldcheck.Fingerprint(c["fp"]),
 		}
 		if c["alpn"] != "" {
 			tlsCfg["alpn"] = strings.Split(c["alpn"], ",")
 		}
 		streamSettings["tlsSettings"] = tlsCfg
+	default:
+		// Xray refuses plaintext VLESS to anything but a private address.
+		if encryption == "none" && !privateAddr(host) {
+			return nil, errors.New("vless: no TLS/Reality to a public address")
+		}
 	}
 
 	// Transport-specific settings.
@@ -275,7 +276,7 @@ func vlessOutbound(ep subscription.Endpoint, host string, port int) map[string]a
 		settings := map[string]any{
 			"path": defaultStr(c["path"], "/"),
 			"host": c["host"],
-			"mode": defaultStr(c["mode"], "auto"),
+			"mode": xhttpMode(c["mode"]),
 		}
 		streamSettings["xhttpSettings"] = settings
 	case "ws":
@@ -299,19 +300,21 @@ func vlessOutbound(ep subscription.Endpoint, host string, port int) map[string]a
 			},
 		},
 		"streamSettings": streamSettings,
-	}
+	}, nil
 }
 
-func splitHostPort(addr string) (string, int, error) {
-	host, p, err := net.SplitHostPort(addr)
-	if err != nil {
-		return "", 0, err
+// xhttpMode keeps a mode Xray knows and falls back to "auto".
+func xhttpMode(m string) string {
+	switch m {
+	case "auto", "packet-up", "stream-up", "stream-one":
+		return m
 	}
-	port, err := strconv.Atoi(p)
-	if err != nil {
-		return "", 0, fmt.Errorf("xray: bad port %q: %w", p, err)
-	}
-	return host, port, nil
+	return "auto"
+}
+
+func privateAddr(host string) bool {
+	a, err := netip.ParseAddr(host)
+	return err == nil && (a.IsPrivate() || a.IsLoopback())
 }
 
 func defaultStr(v, fallback string) string {
@@ -319,11 +322,4 @@ func defaultStr(v, fallback string) string {
 		return fallback
 	}
 	return v
-}
-
-func normFP(s string) string {
-	if s == "" || s == "random" {
-		return "chrome"
-	}
-	return s
 }
