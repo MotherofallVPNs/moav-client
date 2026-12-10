@@ -25,6 +25,14 @@ as they are. The response lists the sidecars it switched on in
 that is `*-wgws.conf` (WG-over-wstunnel, no client transport yet). Reload to
 apply.
 
+## AmneziaWG
+
+microsocks resolves SOCKS5 hostnames inside the container, so the entrypoint
+points `/etc/resolv.conf` at the conf's `DNS =` servers (default `1.1.1.1`),
+reached over awg0. Docker's `127.0.0.11` would forward from the host's network
+namespace and send the lookup outside the tunnel; verified with tcpdump against
+a live AWG server, and `tests/amneziawg-sidecar-test.sh` guards it.
+
 ## TrustTunnel
 
 Runs the upstream prebuilt CLI client

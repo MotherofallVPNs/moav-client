@@ -52,7 +52,18 @@ ip link set awg0 up
 ip addr add "$ADDR" dev awg0 || true
 ip route replace default dev awg0 || true
 
-echo "[amneziawg] awg0 is up at $ADDR; SOCKS5 listening on :5500"
+# Docker's 127.0.0.11 forwards host-inherited resolvers from the host netns,
+# so microsocks lookups would bypass awg0; query the conf's DNS over the tunnel.
+DNS=$(awk -F'=' '/^[[:space:]]*DNS[[:space:]]*=/{print $2}' "$CONF" | tr ',' ' ' | head -1)
+SEARCH=""
+{
+    for s in ${DNS:-1.1.1.1}; do
+        if [[ $s =~ ^[0-9.]+$ || $s == *:* ]]; then echo "nameserver $s"; else SEARCH="$SEARCH $s"; fi
+    done
+    if [ -n "$SEARCH" ]; then echo "search$SEARCH"; fi
+} > /etc/resolv.conf
+
+echo "[amneziawg] awg0 is up at $ADDR; DNS via tunnel: $(awk '/^nameserver/{print $2}' /etc/resolv.conf | xargs); SOCKS5 listening on :5500"
 
 # 4. Run a minimal SOCKS5 server. Because awg0 is the kernel default route,
 #    every outbound TCP from this container egresses via the AmneziaWG tunnel.

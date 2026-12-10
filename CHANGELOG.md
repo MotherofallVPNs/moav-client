@@ -6,6 +6,13 @@ All notable changes to moav-client are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- **AmneziaWG sidecar no longer leaks DNS outside the tunnel.** microsocks
+  resolved SOCKS5 hostnames through Docker's `127.0.0.11`, which forwards
+  host-inherited resolvers from the host's network namespace, so every
+  lookup left over the host's default route in clear while the connection
+  itself used awg0. The entrypoint now writes the conf's `DNS =` servers
+  (default `1.1.1.1`) to `/etc/resolv.conf`, so lookups go over awg0.
+  `tests/amneziawg-sidecar-test.sh` gates it in CI.
 - **One bad endpoint no longer takes down every sing-box or Xray exit**
   ([#60](https://github.com/MotherofallVPNs/moav-client/issues/60)). Both
   cores read one config file for all endpoints, and the generators copied
