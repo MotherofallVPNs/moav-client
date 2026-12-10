@@ -9,6 +9,13 @@ All notable changes to moav-client are documented here. Format loosely follows
 - **XDNS endpoints from the bundle**: `xdns-config.json` / `xdns-direct-config.json` are imported and run on the Xray core unmodified (`xray.xdns_resolvers` overrides the public resolvers). They arrive **disabled** — a DNS tunnel runs at ~24-60 kbit/s, and the prober times the local SOCKS accept rather than the tunnel, so the latency strategy would otherwise prefer them. Enable them when only DNS gets out.
 
 ### Fixed
+- **AmneziaWG sidecar no longer leaks DNS outside the tunnel.** microsocks
+  resolved SOCKS5 hostnames through Docker's `127.0.0.11`, which forwards
+  host-inherited resolvers from the host's network namespace, so every
+  lookup left over the host's default route in clear while the connection
+  itself used awg0. The entrypoint now writes the conf's `DNS =` servers
+  (default `1.1.1.1`) to `/etc/resolv.conf`, so lookups go over awg0.
+  `tests/amneziawg-sidecar-test.sh` gates it in CI.
 - **One bad endpoint no longer takes down every sing-box or Xray exit**
   ([#60](https://github.com/MotherofallVPNs/moav-client/issues/60)). Both
   cores read one config file for all endpoints, and the generators copied
