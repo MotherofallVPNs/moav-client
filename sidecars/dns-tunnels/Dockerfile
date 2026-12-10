@@ -1,11 +1,11 @@
 #
 # MasterDNS sidecar
 # Downloads the upstream masterking32/MasterDnsVPN client binary and runs it
-# against the m.t7d.my MoaV tunnel. Exposes SOCKS5 on 5300.
+# against a MoaV server's MasterDNS tunnel. Exposes SOCKS5 on 5300.
 #
 # Config files are mounted at /etc/masterdns/ by docker-compose
 # (./data/sidecar-configs/masterdns/). moav-client generates them on startup
-# from the parameters in data/beezhan-t7d/masterdns-instructions.txt.
+# from sidecars.masterdns.config in config.yaml (bundle import fills it in).
 #
 FROM debian:bookworm-slim AS fetch
 

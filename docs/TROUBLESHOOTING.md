@@ -12,6 +12,21 @@ through a chosen endpoint). Start there.
 - A just-imported bundle needs a restart to load: `moavc restart` (the
   Configs tab does this for you).
 
+### One endpoint is missing, or every sing-box / Xray endpoint fails
+- `singbox: dropping ep-N (<id>): <reason>` (or `xray: …`): that endpoint
+  carries a field the core would refuse, so it is left out and the rest run.
+  MTProxy endpoints always log this; Xray has no `mtproto` outbound. Rules:
+  [ARCHITECTURE.md](ARCHITECTURE.md#field-validation-and-the-config-check).
+- `generated config rejected by singbox check, keeping previous …`: the core
+  refused the new file as a whole. It keeps its previous config, proxy-core
+  routes nothing through it until the next start, the refused file is at `data/singbox.json.rejected` (or `xray.json.rejected`), and
+  the log line ends with the core's error, which points at the outbound. Fix or
+  remove that endpoint in its source and restart.
+
+### XDNS endpoints show `DISABLED`
+- Expected: they are imported off. Turn one on when only DNS gets out; see
+  [README](../README.md#xdns-dns-only-fallback).
+
 ### Dashboard / proxy unreachable from another machine
 - Ports bind to `127.0.0.1` by default. Use **Settings → Network exposure** →
   `lan` or `public` (re-up to apply), and open the firewall yourself.
@@ -55,6 +70,8 @@ through a chosen endpoint). Start there.
   (`source_path`). Importing a bundle wires these automatically; check the
   `sidecars.<kind>.config` block in `config.yaml`.
 - Psiphon tunnels out of the box; Tor may take a minute to bootstrap a circuit.
+- AmneziaWG on macOS Docker Desktop: the handshake completes but no traffic
+  flows. It needs a Linux host ([SIDECARS.md](SIDECARS.md#amneziawg)).
 - See [SIDECARS.md](SIDECARS.md).
 
 ### Tor shows `unhealthy`

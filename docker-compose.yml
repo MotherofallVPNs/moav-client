@@ -279,7 +279,8 @@ services:
     restart: unless-stopped
 
   tor:
-    # No version tags upstream: pinned by digest (the 2026-06-08 multi-arch build).
+    # No version tags upstream: pinned by digest. linux/amd64 only; arm64 hosts
+    # need amd64 emulation (binfmt/QEMU).
     image: ${IMAGE_TOR:-peterdavehello/tor-socks-proxy@sha256:0cc12d36d31265ce828c8422a7e163a0bf46755e90531f4c7d38a6149f071729}
     profiles: [tor, all-sidecars]
     mem_limit: 256m
