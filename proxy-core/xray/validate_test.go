@@ -31,6 +31,8 @@ func xrayRejected() map[string]subscription.Endpoint {
 		"plaintext to public":   xep("1.2.3.4:443", map[string]string{"security": "none"}),
 		"plaintext to domain":   xep("example.com:443", map[string]string{"security": ""}),
 		"unknown encryption":    xep("1.2.3.4:443", map[string]string{"encryption": "bogus"}),
+		"xdns bad encryption":   xdnsEP("bogus"),
+		"xdns plaintext":        xdnsEP("none"),
 		"mtproxy (no outbound)": {Protocol: "mtproxy", Address: "1.2.3.4:443", Config: map[string]string{"secret": "ee00"}},
 	}
 }
@@ -48,6 +50,7 @@ func xrayAccepted() map[string]subscription.Endpoint {
 		"tls fp unsafe":         xep("1.2.3.4:443", map[string]string{"security": "tls", "fp": "unsafe"}),
 		"xhttp mode bogus":      xep("1.2.3.4:443", map[string]string{"mode": "bogus"}),
 		"plaintext to private":  xep("10.0.0.1:443", map[string]string{"security": "none"}),
+		"xdns passthrough":      xdnsEP(""),
 	}
 }
 

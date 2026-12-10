@@ -15,7 +15,9 @@ local SOCKS5 the balancer dials:
    anytls, ss, hysteria2, vmess, tuic` outbounds, plus `wireguard` via the
    modern `endpoints[]` block. Transports: `tcp, ws, grpc, http/h2, httpupgrade`.
 2. **xray core** (`proxy-core/xray/generator.go`) — the endpoints sing-box can't
-   speak: `vless` over `xhttp`/`splithttp`/`raw` (Reality or TLS).
+   speak: `vless` over `xhttp`/`splithttp`/`raw` (Reality or TLS), and the
+   bundle's XDNS configs (`vless` over `kcp` + `finalmask` xdns), whose
+   outbound is passed through unmodified.
 3. **sidecars** (`proxy-core/sidecars/`) — a per-protocol helper container, each
    with its own SOCKS5: MasterDNS `:5300`, dnstt `:5301`, Slipstream `:5302`,
    Psiphon `:5400`, Tor `:9150`, AmneziaWG `:5500`, TrustTunnel `:5600`.
@@ -40,7 +42,7 @@ local SOCKS5 the balancer dials:
 | dnstt | ❌ | — | **GAP (bigger than it looks): the `dns-tunnels` sidecar Dockerfile is a mislabeled *MasterDNS* copy** (runs the `masterdns` binary, header comment and all), not a dnstt client. Needs a real dnstt-client sidecar container + a `writeDNSTT` config generator — feature work, not a configgen one-liner |
 | Slipstream | — | — | **Removed** the dead stub in this PR (it had no compose service and dialed a nonexistent `slipstream:5302`). Re-add as a real sidecar if demand warrants |
 | wstunnel (WG-over-wss) | ❌ | — | **GAP: no client path anywhere** |
-| XDNS (Xray mKCP over DNS) | ❌ | — | **GAP: no client path anywhere** |
+| XDNS (Xray mKCP over DNS) | ✅ | xray, bundle `xdns-config.json` / `xdns-direct-config.json` passed through | DNS-tunnel speed: ~60 kbit/s direct, ~24 kbit/s via public resolvers (measured 2026-12-10); `xray.xdns_resolvers` swaps the resolvers |
 | GooseRelay | ❌ | — | **GAP: no client path anywhere** |
 | Snowflake | ❌ | — | **GAP: no PT wiring** — a Tor sidecar exists (`:9150`) but no Snowflake pluggable-transport plumbing |
 
@@ -49,8 +51,8 @@ Client-only extras (supported by the client, not in the server roster): **VMess*
 
 ## Summary
 
-- **13 protocols at full parity**, 1 partial (Conduit/Psiphon).
-- **5 hard gaps** with no client path: **wstunnel, XDNS, GooseRelay, Snowflake,
+- **14 protocols at full parity**, 1 partial (Conduit/Psiphon).
+- **4 hard gaps** with no client path: **wstunnel, GooseRelay, Snowflake,
   dnstt** (its sidecar is a mislabeled MasterDNS copy — see the table).
 - **Slipstream** dead stub was **removed** in this PR.
 
@@ -64,7 +66,7 @@ Client-only extras (supported by the client, not in the server roster): **VMess*
    demand warrants).
 3. **wstunnel client** — WireGuard-over-`wss://` with the per-install upgrade-path
    secret the server now emits (server #139). Highest-value gap for censored nets.
-4. **XDNS / GooseRelay / Snowflake** — evaluate demand; each needs a dedicated
+4. **GooseRelay / Snowflake** — evaluate demand; each needs a dedicated
    client transport or sidecar.
 
 ## Version note

@@ -1,0 +1,44 @@
+{
+  "remarks": "synthetic XDNS client config (shape of a MoaV bundle's xdns-config.json)",
+  "log": {"loglevel": "warning"},
+  "inbounds": [
+    {"listen": "127.0.0.1", "port": 7891, "protocol": "socks", "settings": {"auth": "noauth", "udp": true}}
+  ],
+  "outbounds": [
+    {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "8.8.8.8",
+            "port": 53,
+            "users": [
+              {
+                "id": "11111111-2222-3333-4444-555555555555",
+                "encryption": "mlkem768x25519plus.native.0rtt.Bjr3tPU92HkYgcTxI0a0EQLeNnk48qvNr_o-Tewlayw"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "kcp",
+        "kcpSettings": {"mtu": 35, "tti": 100, "uplinkCapacity": 0, "downlinkCapacity": 0, "congestion": true},
+        "finalmask": {
+          "udp": [
+            {
+              "type": "xdns",
+              "settings": {
+                "domains": [{"names": ["x.example.com"], "types": [16]}],
+                "resolvers": [{"addrs": ["1.1.1.1:53", "8.8.8.8:53"]}]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {"tag": "direct", "protocol": "freedom"}
+  ],
+  "routing": {"rules": [{"type": "field", "ip": ["::/0"], "outboundTag": "direct"}]}
+}

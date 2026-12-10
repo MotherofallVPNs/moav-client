@@ -36,6 +36,10 @@ type XrayConfig struct {
 	DialHost   string `yaml:"dial_host"`
 	BasePort   int    `yaml:"base_port"`
 	OutputPath string `yaml:"output_path"`
+	// XDNSResolvers, when set, replaces the resolver list of the resolver-mode
+	// XDNS endpoint (not the direct one). Public resolvers are often blocked
+	// during shutdowns while domestic ones still answer.
+	XDNSResolvers []string `yaml:"xdns_resolvers,omitempty"`
 }
 
 // SNISpoofConfig controls the optional SNI-spoofing sidecar
@@ -83,6 +87,7 @@ type SourceConfig struct {
 	URL            string   `yaml:"url"`
 	File           string   `yaml:"file"`
 	WireGuardFiles []string `yaml:"wireguard_files"`
+	XrayConfigs    []string `yaml:"xray_configs,omitempty"`
 }
 
 type SubscriptionConfig struct {
@@ -91,6 +96,9 @@ type SubscriptionConfig struct {
 	URL            string   `yaml:"url"`
 	File           string   `yaml:"file"`
 	WireGuardFiles []string `yaml:"wireguard_files"`
+	// XrayConfigs are full Xray client configs (a MoaV bundle's XDNS
+	// xdns-config.json / xdns-direct-config.json); each becomes one endpoint.
+	XrayConfigs []string `yaml:"xray_configs,omitempty"`
 
 	// Sources is the new multi-server list. Each entry becomes one logical
 	// upstream group; per-endpoint .Source carries the SourceConfig.Name so
@@ -103,12 +111,13 @@ type SubscriptionConfig struct {
 // the explicit list.
 func (s SubscriptionConfig) EffectiveSources() []SourceConfig {
 	out := make([]SourceConfig, 0, len(s.Sources)+1)
-	if s.URL != "" || s.File != "" || len(s.WireGuardFiles) > 0 {
+	if s.URL != "" || s.File != "" || len(s.WireGuardFiles) > 0 || len(s.XrayConfigs) > 0 {
 		out = append(out, SourceConfig{
 			Name:           "default",
 			URL:            s.URL,
 			File:           s.File,
 			WireGuardFiles: s.WireGuardFiles,
+			XrayConfigs:    s.XrayConfigs,
 		})
 	}
 	out = append(out, s.Sources...)

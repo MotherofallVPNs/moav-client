@@ -1297,6 +1297,13 @@ func (s *Server) addSourceToConfig(res *bundles.Result) ([]string, error) {
 		if res.WireGuardConfPath != "" {
 			entry["wireguard_files"] = []any{relativeIfPossible(res.WireGuardConfPath)}
 		}
+		if len(res.XrayConfigPaths) > 0 {
+			xc := make([]any, len(res.XrayConfigPaths))
+			for i, p := range res.XrayConfigPaths {
+				xc[i] = relativeIfPossible(p)
+			}
+			entry["xray_configs"] = xc
+		}
 		replaced := false
 		for i, item := range srcs.Content {
 			if item.Kind == yaml.MappingNode && (yamlMap{item}).scalarString("name") == res.Name {

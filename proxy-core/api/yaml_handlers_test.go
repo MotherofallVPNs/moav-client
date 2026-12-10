@@ -262,6 +262,7 @@ func TestAddSourceToConfig_WiresBundle(t *testing.T) {
 		MasterDNSDomain:   "m.gamma.example",
 		MasterDNSKey:      "00ff",
 		MasterDNSMethod:   "5",
+		XrayConfigPaths:   []string{"data/gamma/xdns-config.json", "data/gamma/xdns-direct-config.json"},
 	}
 	enabled, err := s.addSourceToConfig(res)
 	if err != nil {
@@ -276,7 +277,8 @@ func TestAddSourceToConfig_WiresBundle(t *testing.T) {
 	if len(srcs) != 3 {
 		t.Fatalf("sources = %+v", srcs)
 	}
-	if got, want := srcs[2], (config.SourceConfig{Name: "gamma", File: "data/gamma/subscription.txt", WireGuardFiles: []string{"data/gamma/wireguard.conf"}}); !reflect.DeepEqual(got, want) {
+	if got, want := srcs[2], (config.SourceConfig{Name: "gamma", File: "data/gamma/subscription.txt", WireGuardFiles: []string{"data/gamma/wireguard.conf"},
+		XrayConfigs: []string{"data/gamma/xdns-config.json", "data/gamma/xdns-direct-config.json"}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("new source = %+v, want %+v", got, want)
 	}
 	if got, want := cfg.Sidecars.MasterDNS.Config, map[string]string{"source": "gamma", "method": "5", "domain": "m.gamma.example", "key": "00ff"}; !reflect.DeepEqual(got, want) {

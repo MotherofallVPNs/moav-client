@@ -30,6 +30,7 @@ type Result struct {
 	MasterDNSKey      string    `json:"masterdns_key"`     // parsed from masterdns-instructions.txt
 	MasterDNSMethod   string    `json:"masterdns_method"`  // parsed from masterdns-instructions.txt
 	TrustTunnelPath   string    `json:"trusttunnel_path"`  // trusttunnel.toml path
+	XrayConfigPaths   []string  `json:"xray_configs"`      // xdns-config.json / xdns-direct-config.json
 	Skipped           []Skipped `json:"skipped"`           // extracted but not wired into config
 }
 
@@ -138,6 +139,8 @@ func Extract(zipBytes []byte, baseDir, requestedName string) (*Result, error) {
 			res.WireGuardConfPath = outPath
 		case base == "trusttunnel.toml":
 			res.TrustTunnelPath = outPath
+		case base == "xdns-config.json" || base == "xdns-direct-config.json":
+			res.XrayConfigPaths = append(res.XrayConfigPaths, outPath)
 		case base == "masterdns-client_config.toml":
 			// v2 format: a flat KEY = value file (MasterDnsVPN / MahsaNG).
 			d, k, m := parseMasterDNSToml(string(body))
