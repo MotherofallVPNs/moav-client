@@ -188,14 +188,36 @@ func TestOutboundPerProtocol(t *testing.T) {
 	}
 }
 
-// xhttp / splithttp / raw are Xray-only transports — sing-box must REFUSE them
-// so the caller routes them through the xray core instead. This pins the split.
+// xhttp / splithttp / raw / kcp are Xray-only transports — sing-box must REFUSE
+// them so the caller routes them through the xray core instead. This pins the split.
 func TestXrayOnlyTransportsRejected(t *testing.T) {
-	for _, net := range []string{"xhttp", "splithttp", "raw"} {
+	for _, net := range []string{"xhttp", "splithttp", "raw", "kcp"} {
 		ep := mkEP("vless", "1.2.3.4:443", map[string]string{"uuid": "U", "security": "reality", "sni": "s", "pbk": testPBK, "net": net})
 		if _, err := outboundFromEndpoint(ep); !errors.Is(err, errUnsupported) {
 			t.Fatalf("sing-box should reject the Xray-only transport %q", net)
 		}
+	}
+}
+
+// The bundle's XDNS endpoint as subscription.ParseXrayClientConfig builds it.
+func TestXDNSEndpointNotClaimed(t *testing.T) {
+	raw, err := os.ReadFile("../subscription/testdata/xdns-config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ep, err := subscription.ParseXrayClientConfig(raw, "XDNS (resolver)", "xdns://x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := outboundFromEndpoint(ep); !errors.Is(err, errUnsupported) {
+		t.Fatalf("sing-box must leave XDNS to xray, got %v", err)
+	}
+	_, updated, err := Generate([]subscription.Endpoint{ep}, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated[0].Config["socks5_addr"] != "" {
+		t.Fatalf("sing-box pinned XDNS to %q", updated[0].Config["socks5_addr"])
 	}
 }
 

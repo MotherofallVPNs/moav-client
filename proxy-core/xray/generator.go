@@ -59,7 +59,7 @@ func HandlesEndpoint(ep subscription.Endpoint) bool {
 		net = c["type"]
 	}
 	switch net {
-	case "xhttp", "splithttp", "raw":
+	case "xhttp", "splithttp", "raw", "kcp":
 		return true
 	}
 	return false
@@ -177,12 +177,65 @@ func outboundFromEndpoint(ep subscription.Endpoint) (map[string]any, error) {
 	if ep.Protocol != "vless" {
 		return nil, fmt.Errorf("xray has no %s outbound", ep.Protocol)
 	}
+	if raw := ep.Config["xray_outbound"]; raw != "" {
+		return passthroughOutbound(raw)
+	}
 	ob, err := vlessOutbound(ep, host, port)
 	if err != nil {
 		return nil, err
 	}
 	applySpoof(ob, ep)
 	return ob, nil
+}
+
+// passthroughOutbound keeps every field of a bundle-supplied outbound as
+// given (the caller only replaces "tag"). XDNS lives in
+// streamSettings.finalmask, which vlessOutbound cannot express. The #60
+// encryption checks still apply, since a refused outbound stops all of Xray.
+func passthroughOutbound(raw string) (map[string]any, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+		return nil, fmt.Errorf("xray_outbound: %w", err)
+	}
+	var head struct {
+		Settings struct {
+			Vnext []struct {
+				Address string `json:"address"`
+				Users   []struct {
+					Encryption string `json:"encryption"`
+				} `json:"users"`
+			} `json:"vnext"`
+		} `json:"settings"`
+		StreamSettings struct {
+			Security string `json:"security"`
+		} `json:"streamSettings"`
+	}
+	if err := json.Unmarshal([]byte(raw), &head); err != nil {
+		return nil, fmt.Errorf("xray_outbound: %w", err)
+	}
+	if len(head.Settings.Vnext) == 0 {
+		return nil, errors.New("xray_outbound: no vnext")
+	}
+	for _, v := range head.Settings.Vnext {
+		for _, u := range v.Users {
+			enc := defaultStr(u.Encryption, "none")
+			if !encryptionOK(enc) {
+				return nil, errors.New("vless: unsupported encryption")
+			}
+			if enc == "none" && defaultStr(head.StreamSettings.Security, "none") == "none" && !privateAddr(v.Address) {
+				return nil, errors.New("vless: no TLS/Reality/encryption to a public address")
+			}
+		}
+	}
+	ob := make(map[string]any, len(fields))
+	for k, v := range fields {
+		ob[k] = v
+	}
+	return ob, nil
+}
+
+func encryptionOK(e string) bool {
+	return e == "none" || strings.HasPrefix(e, "mlkem768x25519plus.")
 }
 
 // applySpoof rewrites a vless outbound's vnext[0].address/port to the
@@ -216,7 +269,7 @@ func applySpoof(ob map[string]any, ep subscription.Endpoint) {
 func vlessOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, error) {
 	c := ep.Config
 	encryption := defaultStr(c["encryption"], "none")
-	if encryption != "none" && !strings.HasPrefix(encryption, "mlkem768x25519plus.") {
+	if !encryptionOK(encryption) {
 		return nil, errors.New("vless: unsupported encryption")
 	}
 	user := map[string]any{

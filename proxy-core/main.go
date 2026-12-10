@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -48,6 +49,36 @@ func endpointEligibleForSNISpoof(ep subscription.Endpoint) bool {
 		return ep.Config["security"] == "tls"
 	}
 	return false
+}
+
+// loadXrayConfig reads one bundle Xray client config. resolvers, when set,
+// replaces the resolver-mode file's resolvers; the direct file's resolver is
+// the server itself, so it is left alone.
+func loadXrayConfig(path string, resolvers []string) (subscription.Endpoint, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return subscription.Endpoint{}, err
+	}
+	base := strings.ToLower(filepath.Base(path))
+	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	switch base {
+	case "xdns-config.json":
+		name = "XDNS (resolver)"
+	case "xdns-direct-config.json":
+		name = "XDNS (direct)"
+	}
+	ep, err := subscription.ParseXrayClientConfig(raw, name, "xdns://"+path)
+	if err != nil {
+		return ep, fmt.Errorf("%s: %w", path, err)
+	}
+	if len(resolvers) > 0 && base != "xdns-direct-config.json" {
+		ob, err := subscription.SetXDNSResolvers(ep.Config["xray_outbound"], resolvers)
+		if err != nil {
+			return ep, fmt.Errorf("%s: xdns_resolvers: %w", path, err)
+		}
+		ep.Config["xray_outbound"] = ob
+	}
+	return ep, nil
 }
 
 func main() {
@@ -203,6 +234,16 @@ func main() {
 				continue
 			}
 			log.Printf("subscription[%s]: loaded %s endpoint %q from %s", src.Name, ep.Protocol, ep.Name, wgPath)
+			addEndpoints([]subscription.Endpoint{ep}, src.Name)
+		}
+
+		for _, xPath := range src.XrayConfigs {
+			ep, err := loadXrayConfig(xPath, cfg.Xray.XDNSResolvers)
+			if err != nil {
+				log.Printf("subscription[%s]: %v", src.Name, err)
+				continue
+			}
+			log.Printf("subscription[%s]: loaded %q from %s", src.Name, ep.Name, xPath)
 			addEndpoints([]subscription.Endpoint{ep}, src.Name)
 		}
 	}

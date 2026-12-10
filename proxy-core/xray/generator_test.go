@@ -27,6 +27,11 @@ func TestHandlesEndpoint(t *testing.T) {
 			"vless splithttp",
 		},
 		{
+			subscription.Endpoint{Protocol: "vless", Config: map[string]string{"net": "kcp"}},
+			true,
+			"vless kcp (XDNS)",
+		},
+		{
 			subscription.Endpoint{Protocol: "vless", Config: map[string]string{"net": "tcp"}},
 			false,
 			"vless tcp (sing-box handles)",

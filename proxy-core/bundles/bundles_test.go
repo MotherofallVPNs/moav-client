@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -108,6 +110,8 @@ DATA_ENCRYPTION_METHOD = 5
 ENCRYPTION_KEY = abcdef0123456789
 PROTOCOL_TYPE = udp
 `,
+		"user-moav-configs/xdns-config.json":        `{"outbounds":[]}`,
+		"user-moav-configs/xdns-direct-config.json": `{"outbounds":[]}`,
 	})
 
 	res, err := Extract(zipBytes, base, "")
@@ -129,6 +133,14 @@ PROTOCOL_TYPE = udp
 	}
 	if _, err := os.Stat(filepath.Join(base, "user-moav-configs", "moav-yorks-wgws.conf")); err != nil {
 		t.Errorf("skipped wgws.conf must stay on disk: %v", err)
+	}
+	var xc []string
+	for _, p := range res.XrayConfigPaths {
+		xc = append(xc, filepath.Base(p))
+	}
+	sort.Strings(xc)
+	if !reflect.DeepEqual(xc, []string{"xdns-config.json", "xdns-direct-config.json"}) {
+		t.Errorf("xdns configs: got %q", res.XrayConfigPaths)
 	}
 	if res.MasterDNSDomain != "m.example.com" || res.MasterDNSKey != "abcdef0123456789" || res.MasterDNSMethod != "5" {
 		t.Errorf("masterdns toml parse: got domain=%q key=%q method=%q",

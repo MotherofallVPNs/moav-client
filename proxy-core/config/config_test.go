@@ -20,6 +20,14 @@ func TestEffectiveSources_LegacyOnly(t *testing.T) {
 	}
 }
 
+func TestEffectiveSources_LegacyXrayConfigsOnly(t *testing.T) {
+	s := SubscriptionConfig{XrayConfigs: []string{"./xdns-config.json"}}
+	want := []SourceConfig{{Name: "default", XrayConfigs: []string{"./xdns-config.json"}}}
+	if got := s.EffectiveSources(); !reflect.DeepEqual(got, want) {
+		t.Errorf("xray_configs alone should produce the 'default' source\nwant: %+v\n got: %+v", want, got)
+	}
+}
+
 func TestEffectiveSources_ListOnly(t *testing.T) {
 	s := SubscriptionConfig{
 		Sources: []SourceConfig{

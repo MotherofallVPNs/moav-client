@@ -65,7 +65,7 @@ singbox:
   base_port: 10800
   output_path: data/singbox.json
 
-# Xray handles transports sing-box can't (xhttp / splithttp) plus MTProxy.
+# Xray handles transports sing-box can't (xhttp / splithttp / XDNS) plus MTProxy.
 # Harmless when no such endpoints exist.
 xray:
   enabled: true
@@ -73,6 +73,12 @@ xray:
   dial_host: xray
   base_port: 11800
   output_path: data/xray.json
+  # Replaces the public resolvers (1.1.1.1 / 8.8.8.8) of a bundle's
+  # resolver-mode XDNS endpoint; those are often blocked during a shutdown
+  # while domestic resolvers still answer. The direct XDNS endpoint is unaffected.
+  # xdns_resolvers: ["<resolver-ip>:53", "<resolver-ip>:53"]
+  # Imported XDNS endpoints start disabled (a DNS tunnel is ~24-60 kbit/s);
+  # turn one on from the dashboard when only DNS gets out.
 
 # Optional SNI-spoofing sidecar. Off by default; enable + set default_fake_sni
 # to route TLS endpoints through a decoy ClientHello.
