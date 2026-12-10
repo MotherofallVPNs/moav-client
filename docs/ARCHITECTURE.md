@@ -14,7 +14,8 @@ each one only has to do what it's good at:
 
 - **sing-box** speaks VLESS / Reality / Trojan / AnyTLS / SS-2022 / Hy2 / WireGuard.
   Generator: `proxy-core/singbox/generator.go`. Inbound port range: `10800+`.
-- **xray** speaks Xray-only transports — currently `xhttp`, `splithttp`, `raw`.
+- **xray** speaks Xray-only transports — `xhttp`, `splithttp`, `raw`, and `kcp`
+  (the bundle's XDNS configs, outbound passed through).
   Generator: `proxy-core/xray/generator.go`. Inbound port range: `11800+`. The
   image is the official XTLS release binary (`sidecars/xray/Dockerfile`, pinned
   via `XRAY_VERSION`), not a third-party image.
@@ -51,10 +52,43 @@ unknown) are returned unchanged — no `socks5_addr` — so the balancer's
 legacy path tries to SOCKS5 the upstream directly (which usually fails and
 trips the failover loop). They still get probed via raw TCP to ep.Address.
 
-`main.go` writes the generated JSON atomically (`os.WriteFile` to `.tmp` +
-`os.Rename`) to `cfg.Singbox.OutputPath` (default `data/singbox.json`). The
+`main.go` writes the generated JSON atomically (candidate file, config check,
+then `os.Rename`) to `cfg.Singbox.OutputPath` (default `data/singbox.json`). The
 sing-box sidecar container waits for that file before launching
 (`docker-compose.yml` entrypoint loop).
+
+### Field validation and the config check
+
+Each core loads one file for every endpoint, so one value it refuses stops
+every exit. Both generators therefore validate fields through
+`proxy-core/fieldcheck` and either normalise them or drop the endpoint
+(returned without `socks5_addr`, with a `dropping ep-N` log line):
+
+| Field | Rule |
+|---|---|
+| `flow` | sing-box: only `xtls-rprx-vision`; Xray: also `xtls-rprx-vision-udp443`. Anything else is emitted as no flow. |
+| `fp` | lower-cased; empty, `random` and anything outside `chrome firefox safari edge ios android 360 qq randomized` become `chrome` |
+| Reality | uTLS always on; `pbk` must be base64 of 32 bytes (re-encoded as base64url), `sid` hex of at most 16 chars, else drop |
+| server / port | non-empty host and port 1-65535, else drop |
+| WireGuard keys (sing-box) | `private_key`, `public_key` and `psk` must be base64 of 32 bytes (re-encoded as padded base64), else drop |
+| ws / http / httpupgrade path (sing-box) | must survive URL-path unescaping, else drop |
+| TUIC (sing-box) | uuid must be a UUID (else drop); unknown congestion / relay mode omitted |
+| Shadowsocks (sing-box) | method must be in sing-box's set; 2022 keys must be base64 of the method's key size, else drop |
+| Hysteria2 obfs (sing-box) | only `salamander` with a password, else drop |
+| VLESS (Xray) | `encryption` must be `none` or `mlkem768x25519plus.*`; no TLS/Reality only to a private IP; unknown xhttp `mode` becomes `auto`. The encryption checks also apply to a passed-through XDNS outbound |
+| protocol (Xray) | VLESS only; MTProxy is dropped (Xray 26.11.9 has no `mtproto` outbound) |
+| listen ports | allocation stops at 65535; the rest stay unpinned |
+
+As a backstop, `main.go` writes the generated file as `<name>.candidate.json`
+and runs `sing-box check` / `xray run -test` on it before renaming it over the
+live config: with a local binary if one is on `PATH`, otherwise through
+`docker exec` in the running sidecar container (which sees the same `data/`
+dir). If the check fails, the live config is left untouched, the new one is
+kept as `<path>.rejected`, the error is logged, and endpoints are not pinned
+to that core for this run. With no local binary and no usable container (no
+docker socket, container not running after 15 s, or `data/` not shared), the
+check is skipped with one `config check skipped: <reason>` log line and the
+config is written unchecked.
 
 There is no circular dependency: sing-box's entrypoint spins on
 `[ -s /etc/sing-box/singbox.json ]` so proxy-core can start first, drop the
@@ -90,6 +124,13 @@ server → 1.1.1.1. This is what surfaces Reality handshake breakage as
 `status=error`. The fallback (no `socks5_addr`) is the previous raw TCP
 connect against `ep.Address`.
 
+The latency is taken at the SOCKS CONNECT grant; for a `:443` target a TLS
+handshake through the tunnel then decides pass/fail without adding to it.
+Xray grants CONNECT before dialling upstream, so Xray endpoints read a few ms
+whatever the tunnel's speed. `Config["probe_timeout"]` (a Go duration)
+overrides the 10 s timeout per endpoint; XDNS endpoints set 30 s. Disabled
+endpoints are not probed.
+
 ---
 
 ## Sidecar config generation
@@ -108,8 +149,9 @@ the secrets / paths needed:
   strips wg-quick-only directives (Address/DNS/MTU), feeds the rest to
   `awg setconf awg0`, brings up the interface, adds a `/32` host route for
   the wg peer through the original eth0 gateway, swings the default route
-  to awg0, and starts `microsocks` on `:5500`. NET_ADMIN + `/dev/net/tun`
-  are required (set in docker-compose).
+  to awg0, points `/etc/resolv.conf` at the conf's `DNS =` servers (see
+  [SIDECARS.md](SIDECARS.md#amneziawg)), and starts `microsocks` on `:5500`.
+  NET_ADMIN + `/dev/net/tun` are required (set in docker-compose).
 - **trusttunnel**: copies the file at `config.source_path` to
   `trusttunnel/client.toml`. The sidecar builds the upstream
   `TrustTunnel/TrustTunnelClient` (pinned via `TRUSTTUNNEL_CLIENT_VERSION`), rewrites the

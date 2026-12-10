@@ -147,7 +147,7 @@ The classic V2Ray subscription still works. Point `subscription.url` at an `http
 
 ### 3. Drop a server `.zip` (multiple servers)
 
-To run several MoaV servers side by side, use the dashboard's **Configs** tab (or `POST /api/bundles`): drop a server's exported `.zip` and it extracts under `data/<name>/` and appends a `subscription.sources` entry. List, remove, and reload sources from the same tab, no hand-editing.
+To run several MoaV servers side by side, use the dashboard's **Configs** tab (or `POST /api/bundles`): drop a server's exported `.zip` and it extracts under `data/<name>/` and adds a `subscription.sources` entry, enabling the sidecars the bundle carries a config for ([docs/SIDECARS.md](docs/SIDECARS.md)). List, remove, and reload sources from the same tab, no hand-editing.
 
 > Most people never touch `config.yaml` directly. Importing a bundle and toggling endpoints in the dashboard writes it for you.
 
@@ -166,8 +166,9 @@ The parser accepts MoaV's [`moav://` bundle format](#import-your-config) and the
 | Shadowsocks-2022 | sing-box outbound | 2022-blake3-aes-128-gcm |
 | Hysteria 2 (+obfs) | sing-box outbound | salamander obfs |
 | VLESS + XHTTP + Reality | xray outbound | xhttp is Xray-only; the xray sidecar handles it on 11800+ |
+| XDNS (VLESS + mKCP over DNS) | xray outbound | bundle's `xdns-*.json` outbound passed through; imported disabled, see [below](#xdns-dns-only-fallback) |
 | WireGuard | sing-box `endpoints[]` | parsed from `wireguard.conf` |
-| AmneziaWG | `amneziawg` sidecar | userspace `amneziawg-go` + `awg setconf` + microsocks on awg0 default route |
+| AmneziaWG | `amneziawg` sidecar | userspace `amneziawg-go` + `awg setconf` + microsocks on awg0 default route; Linux hosts only ([why](docs/SIDECARS.md#amneziawg)) |
 | TrustTunnel | `trusttunnel` sidecar | upstream prebuilt client (HTTP/2 + HTTP/3), run in SOCKS5 mode |
 | MasterDNS | `masterdns` sidecar | upstream binary from `masterking32/MasterDnsVPN` releases |
 | Psiphon | `psiphon` sidecar | builds `Psiphon-Labs/psiphon-tunnel-core` from source; tunnels out of the box with its embedded config |
@@ -177,6 +178,10 @@ Every sidecar exposes its own SOCKS5 inbound on the `moav-net` Docker network; m
 
 > **AnyTLS client support is narrower than VLESS/Trojan.** It is dialed here via sing-box, and is also supported by Hiddify, sing-box (SFA/SFI), NekoBox, mihomo, and Shadowrocket 2.2.65+. Older or other clients may not speak it.
 
+### XDNS (DNS-only fallback)
+
+A bundle's `xdns-config.json` (through public resolvers) and `xdns-direct-config.json` (straight to the server) become two endpoints, **XDNS (resolver)** and **XDNS (direct)**, on the Xray core. They are imported **disabled**: measured at ~24 kbit/s via resolvers and ~60 kbit/s direct, they still read a few ms to the prober (which times only Xray's local CONNECT grant), so the `latency` strategy would otherwise route everything through them. Turn one on in the Endpoints tab when only DNS gets out; the toggle survives a restart. Their probe timeout is 30 s instead of 10 s. If the public resolvers (`1.1.1.1` / `8.8.8.8`) are blocked, set reachable ones in `xray.xdns_resolvers` (applies to the resolver endpoint only).
+
 ---
 
 ## Web dashboard
@@ -184,7 +189,7 @@ Every sidecar exposes its own SOCKS5 inbound on the `moav-net` Docker network; m
 | Tab | What you can do |
 |---|---|
 | **Endpoints** | Live status & latency. Toggle each on/off (sidecar toggles also stop/start the docker container; enabling one whose image was never built tells you to run `moavc sidecar add <name>`). Edit priority inline. Disabled rows show a `DISABLED` pill instead of a stale status. |
-| **Configs** | Import another MoaV server's bundle by dropping its `.zip` — extracts under `data/<name>/` and appends a `subscription.sources` entry. List / remove configured sources; trigger a reload. |
+| **Configs** | Import another MoaV server's bundle by dropping its `.zip` — extracts under `data/<name>/`, adds a `subscription.sources` entry (re-importing replaces it) and enables + starts the sidecars it carries a config for. List / remove configured sources; trigger a reload. |
 | **Analytics** | Per-protocol upload/download cards with rolling 2-min sparklines, an overlay-area throughput chart of all protocols, per-endpoint table with dial / error / failover counts and last-error reason. |
 | **Plugins** | List, reorder, edit, enable/disable, delete routing rules. Add from a curated template catalog — networking/privacy (LAN-direct, trackers, ad domains, telemetry, port-80 block) plus "selective app" sets (system updates, Zoom, iCloud, cloud sync, streaming, game downloads). All disabled by default; changes hot-apply and persist to `config.yaml`. See [docs/PLUGINS.md](docs/PLUGINS.md). |
 | **Settings** | Grouped into panels: load-balancing strategy (latency / priority / weighted) + "Probe all endpoints now", **Network exposure** (loopback / LAN / public with optional SOCKS5 + dashboard auth, written to `.env`), Access & URLs, SNI-spoof toggle, config backup / restore, and a collapsible **advanced** raw `config.yaml` editor at the bottom (edit + atomic save). |
@@ -216,10 +221,10 @@ A `↻ Refresh` button in the topbar reloads every tab in place; the health pill
 edit. Key sections:
 
 - `proxy` — listener ports + optional SOCKS5 auth
-- `subscription` — `file` / `url` / `wireguard_files`, or multiple `sources`
+- `subscription` — `file` / `url` / `wireguard_files` / `xray_configs`, or multiple `sources`
 - `load_balancing.strategy` — `latency` | `priority` | `weighted`
 - `plugins` — `torrent_block`, `block_direct`, `routing_rules`
-- `singbox` / `xray` / `sni_spoof` — dialer sidecars (enabled by default)
+- `singbox` / `xray` (enabled by default) / `sni_spoof` (off by default) — dialer sidecars
 - `sidecars` — `masterdns` / `amneziawg` / `psiphon` / `trusttunnel` / `tor`
 
 Most users never edit `config.yaml` by hand — importing a bundle (Configs tab)

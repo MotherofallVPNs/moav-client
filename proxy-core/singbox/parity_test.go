@@ -2,6 +2,10 @@ package singbox
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/MotherofallVPNs/moav-client/proxy-core/subscription"
@@ -11,6 +15,14 @@ import (
 // MoaV server can hand out and sing-box is meant to speak, it pins the shape of
 // the generated outbound. If a mapping regresses (or the sing-box/xray split
 // moves), a case here fails. See docs/PROTOCOL-PARITY.md.
+
+// Valid fixtures: a 32-byte X25519 key (base64url / std) and an SS-2022 PSK.
+const (
+	testPBK    = "Bjr3tPU92HkYgcTxI0a0EQLeNnk48qvNr_o-Tewlayw"
+	testWGKey  = "Bjr3tPU92HkYgcTxI0a0EQLeNnk48qvNr/o+Tewlayw="
+	testSS2022 = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+	testUUID   = "11111111-2222-3333-4444-555555555555"
+)
 
 func mkEP(proto, addr string, cfg map[string]string) subscription.Endpoint {
 	return subscription.Endpoint{ID: "t", Protocol: proto, Address: addr, Enabled: true, Status: "ok", Config: cfg}
@@ -56,14 +68,14 @@ func TestOutboundPerProtocol(t *testing.T) {
 	}{
 		{
 			name:     "reality-vless",
-			ep:       mkEP("vless", "1.2.3.4:443", map[string]string{"uuid": "U", "security": "reality", "sni": "www.apple.com", "pbk": "PUB", "sid": "ab", "flow": "xtls-rprx-vision"}),
+			ep:       mkEP("vless", "1.2.3.4:443", map[string]string{"uuid": "U", "security": "reality", "sni": "www.apple.com", "pbk": testPBK, "sid": "ab", "flow": "xtls-rprx-vision"}),
 			wantType: "vless",
 			check: func(t *testing.T, ob map[string]any) {
 				if str(t, ob, "uuid") != "U" || str(t, ob, "flow") != "xtls-rprx-vision" {
 					t.Fatalf("vless uuid/flow wrong: %v", ob)
 				}
 				reality := sub(t, sub(t, ob, "tls"), "reality")
-				if reality["enabled"] != true || str(t, reality, "public_key") != "PUB" || str(t, reality, "short_id") != "ab" {
+				if reality["enabled"] != true || str(t, reality, "public_key") != testPBK || str(t, reality, "short_id") != "ab" {
 					t.Fatalf("reality block wrong: %v", reality)
 				}
 			},
@@ -108,7 +120,7 @@ func TestOutboundPerProtocol(t *testing.T) {
 		},
 		{
 			name:     "shadowsocks-2022",
-			ep:       mkEP("ss", "1.2.3.4:8388", map[string]string{"method": "2022-blake3-aes-256-gcm", "password": "b64psk"}),
+			ep:       mkEP("ss", "1.2.3.4:8388", map[string]string{"method": "2022-blake3-aes-256-gcm", "password": testSS2022}),
 			wantType: "shadowsocks",
 			check: func(t *testing.T, ob map[string]any) {
 				// SS-2022 method strings must survive verbatim — the whole point
@@ -116,7 +128,7 @@ func TestOutboundPerProtocol(t *testing.T) {
 				if str(t, ob, "method") != "2022-blake3-aes-256-gcm" {
 					t.Fatalf("SS-2022 method mangled: %q", ob["method"])
 				}
-				if str(t, ob, "password") != "b64psk" {
+				if str(t, ob, "password") != testSS2022 {
 					t.Fatal("ss password missing")
 				}
 			},
@@ -147,7 +159,7 @@ func TestOutboundPerProtocol(t *testing.T) {
 		},
 		{
 			name:     "tuic",
-			ep:       mkEP("tuic", "1.2.3.4:443", map[string]string{"uuid": "U", "password": "P", "congestion": "bbr", "sni": "s"}),
+			ep:       mkEP("tuic", "1.2.3.4:443", map[string]string{"uuid": testUUID, "password": "P", "congestion": "bbr", "sni": "s"}),
 			wantType: "tuic",
 			check: func(t *testing.T, ob map[string]any) {
 				if str(t, ob, "congestion_control") != "bbr" {
@@ -159,9 +171,9 @@ func TestOutboundPerProtocol(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ob, ok := outboundFromEndpoint(tc.ep)
-			if !ok {
-				t.Fatalf("outboundFromEndpoint returned ok=false for %s", tc.name)
+			ob, err := outboundFromEndpoint(tc.ep)
+			if err != nil {
+				t.Fatalf("outboundFromEndpoint(%s): %v", tc.name, err)
 			}
 			if got := str(t, ob, "type"); got != tc.wantType {
 				t.Fatalf("type = %q, want %q", got, tc.wantType)
@@ -176,32 +188,54 @@ func TestOutboundPerProtocol(t *testing.T) {
 	}
 }
 
-// xhttp / splithttp / raw are Xray-only transports — sing-box must REFUSE them
-// so the caller routes them through the xray core instead. This pins the split.
+// xhttp / splithttp / raw / kcp are Xray-only transports — sing-box must REFUSE
+// them so the caller routes them through the xray core instead. This pins the split.
 func TestXrayOnlyTransportsRejected(t *testing.T) {
-	for _, net := range []string{"xhttp", "splithttp", "raw"} {
-		ep := mkEP("vless", "1.2.3.4:443", map[string]string{"uuid": "U", "security": "reality", "sni": "s", "pbk": "K", "net": net})
-		if _, ok := outboundFromEndpoint(ep); ok {
+	for _, net := range []string{"xhttp", "splithttp", "raw", "kcp"} {
+		ep := mkEP("vless", "1.2.3.4:443", map[string]string{"uuid": "U", "security": "reality", "sni": "s", "pbk": testPBK, "net": net})
+		if _, err := outboundFromEndpoint(ep); !errors.Is(err, errUnsupported) {
 			t.Fatalf("sing-box should reject the Xray-only transport %q", net)
 		}
 	}
 }
 
-func TestOutboundRejectsUnknownAndBadAddr(t *testing.T) {
-	if _, ok := outboundFromEndpoint(mkEP("nope", "1.2.3.4:443", nil)); ok {
-		t.Fatal("unknown protocol should return ok=false")
+// The bundle's XDNS endpoint as subscription.ParseXrayClientConfig builds it.
+func TestXDNSEndpointNotClaimed(t *testing.T) {
+	raw, err := os.ReadFile("../subscription/testdata/xdns-config.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := outboundFromEndpoint(mkEP("vless", "not-a-host-port", map[string]string{"uuid": "U"})); ok {
-		t.Fatal("bad address should return ok=false")
+	ep, err := subscription.ParseXrayClientConfig(raw, "XDNS (resolver)", "xdns://x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := outboundFromEndpoint(ep); !errors.Is(err, errUnsupported) {
+		t.Fatalf("sing-box must leave XDNS to xray, got %v", err)
+	}
+	_, updated, err := Generate([]subscription.Endpoint{ep}, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated[0].Config["socks5_addr"] != "" {
+		t.Fatalf("sing-box pinned XDNS to %q", updated[0].Config["socks5_addr"])
+	}
+}
+
+func TestOutboundRejectsUnknownAndBadAddr(t *testing.T) {
+	if _, err := outboundFromEndpoint(mkEP("nope", "1.2.3.4:443", nil)); !errors.Is(err, errUnsupported) {
+		t.Fatalf("unknown protocol should be errUnsupported, got %v", err)
+	}
+	if _, err := outboundFromEndpoint(mkEP("vless", "not-a-host-port", map[string]string{"uuid": "U"})); err == nil {
+		t.Fatal("bad address should be rejected")
 	}
 }
 
 func TestTransportFromConfig(t *testing.T) {
 	supported := map[string]string{"ws": "ws", "grpc": "grpc", "http": "http", "h2": "http", "httpupgrade": "httpupgrade", "": "", "tcp": ""}
 	for net, wantType := range supported {
-		tr, ok := transportFromConfig(map[string]string{"net": net, "path": "/p"})
-		if !ok {
-			t.Fatalf("transport %q should be supported", net)
+		tr, err := transportFromConfig(map[string]string{"net": net, "path": "/p"})
+		if err != nil {
+			t.Fatalf("transport %q should be supported: %v", net, err)
 		}
 		if wantType == "" {
 			if tr != nil {
@@ -214,7 +248,7 @@ func TestTransportFromConfig(t *testing.T) {
 		}
 	}
 	for _, net := range []string{"xhttp", "splithttp", "raw", "bogus"} {
-		if _, ok := transportFromConfig(map[string]string{"net": net}); ok {
+		if _, err := transportFromConfig(map[string]string{"net": net}); !errors.Is(err, errUnsupported) {
 			t.Fatalf("transport %q must be unsupported", net)
 		}
 	}
@@ -230,7 +264,7 @@ func TestNormalizeFingerprint(t *testing.T) {
 
 func TestWireGuardNativeEndpoint(t *testing.T) {
 	wg := mkEP("wireguard", "1.2.3.4:51820", map[string]string{
-		"private_key": "PRIV", "public_key": "PUB", "address": "10.0.0.2/32", "allowed_ips": "0.0.0.0/0", "psk": "PSK",
+		"private_key": testWGKey, "public_key": testWGKey, "address": "10.0.0.2/32", "allowed_ips": "0.0.0.0/0", "psk": testWGKey,
 	})
 	jsonBytes, updated, err := Generate([]subscription.Endpoint{wg}, Defaults())
 	if err != nil {
@@ -246,7 +280,7 @@ func TestWireGuardNativeEndpoint(t *testing.T) {
 		t.Fatalf("expected one wireguard endpoints[] entry, got %v", root["endpoints"])
 	}
 	e0 := eb[0].(map[string]any)
-	if e0["type"] != "wireguard" || e0["private_key"] != "PRIV" {
+	if e0["type"] != "wireguard" || e0["private_key"] != testWGKey {
 		t.Fatalf("wireguard endpoint block wrong: %v", e0)
 	}
 	// The endpoint gets a local socks5_addr wired back for the balancer to dial.
@@ -295,5 +329,272 @@ func TestGenerateShapeAndSidecarSkip(t *testing.T) {
 	}
 	if updated[1].Config["socks5_addr"] != "" {
 		t.Fatal("sidecar endpoint must be skipped by sing-box (no socks5_addr)")
+	}
+}
+
+// Issue #60: every shape below made `sing-box check` fail for the whole
+// config. Rejected ones must come back unpinned; accepted ones normalised.
+func issue60Rejected() map[string]subscription.Endpoint {
+	reality := func(pbk, sid string) subscription.Endpoint {
+		return mkEP("vless", "1.2.3.4:443", map[string]string{"uuid": testUUID, "security": "reality", "sni": "s", "pbk": pbk, "sid": sid})
+	}
+	ws := func(net string) subscription.Endpoint {
+		return mkEP("vless", "1.2.3.4:443", map[string]string{"uuid": testUUID, "security": "tls", "sni": "s", "net": net, "path": "/a%.."})
+	}
+	return map[string]subscription.Endpoint{
+		"reality pbk empty":      reality("", "ab"),
+		"reality pbk short":      reality("c2hvcnQ", "ab"),
+		"reality pbk garbage":    reality("not*base64!", "ab"),
+		"reality pbk hex":        reality("06daf7b4f53dd8791881c4f12346b41102de367938f2abcdaffa3e4dec256b2c", "ab"),
+		"reality sid @fragment":  reality(testPBK, "cfe08c23a85f24@GEMINI_PR"),
+		"reality sid odd":        reality(testPBK, "abc"),
+		"reality sid too long":   reality(testPBK, "0123456789abcdef01"),
+		"port 114514":            mkEP("trojan", "1.2.3.4:114514", map[string]string{"password": "P"}),
+		"port 65536":             mkEP("vless", "1.2.3.4:65536", map[string]string{"uuid": testUUID}),
+		"port 0":                 mkEP("vless", "1.2.3.4:0", map[string]string{"uuid": testUUID}),
+		"missing server":         mkEP("vless", ":443", map[string]string{"uuid": testUUID}),
+		"ws path %..":            ws("ws"),
+		"httpupgrade path %..":   ws("httpupgrade"),
+		"h2 path %..":            ws("h2"),
+		"tuic bad uuid":          mkEP("tuic", "1.2.3.4:443", map[string]string{"uuid": "U", "password": "P", "sni": "s"}),
+		"ss unknown method":      mkEP("ss", "1.2.3.4:8388", map[string]string{"method": "chacha20", "password": "P"}),
+		"ss2022 bad key":         mkEP("ss", "1.2.3.4:8388", map[string]string{"method": "2022-blake3-aes-256-gcm", "password": "short"}),
+		"hy2 unknown obfs":       mkEP("hysteria2", "1.2.3.4:443", map[string]string{"auth": "A", "sni": "s", "obfs": "bogus", "obfs_password": "x"}),
+		"hy2 salamander no pass": mkEP("hysteria2", "1.2.3.4:443", map[string]string{"auth": "A", "sni": "s", "obfs": "salamander"}),
+		"wireguard bad key":      mkEP("wireguard", "1.2.3.4:51820", map[string]string{"private_key": "PRIV", "public_key": testWGKey}),
+	}
+}
+
+type acceptedCase struct {
+	ep    subscription.Endpoint
+	check func(t *testing.T, ob map[string]any)
+}
+
+func tlsOf(t *testing.T, ob map[string]any) map[string]any { return sub(t, ob, "tls") }
+
+func wantFP(want string) func(t *testing.T, ob map[string]any) {
+	return func(t *testing.T, ob map[string]any) {
+		t.Helper()
+		if got := str(t, sub(t, tlsOf(t, ob), "utls"), "fingerprint"); got != want {
+			t.Fatalf("fingerprint = %q, want %q", got, want)
+		}
+	}
+}
+
+func wantFlow(want string) func(t *testing.T, ob map[string]any) {
+	return func(t *testing.T, ob map[string]any) {
+		t.Helper()
+		got, _ := ob["flow"].(string)
+		if got != want {
+			t.Fatalf("flow = %q, want %q", got, want)
+		}
+	}
+}
+
+func issue60Accepted() map[string]acceptedCase {
+	vless := func(extra map[string]string) subscription.Endpoint {
+		c := map[string]string{"uuid": testUUID, "security": "tls", "sni": "s"}
+		for k, v := range extra {
+			c[k] = v
+		}
+		return mkEP("vless", "1.2.3.4:443", c)
+	}
+	return map[string]acceptedCase{
+		"flow vision kept":       {vless(map[string]string{"flow": "xtls-rprx-vision"}), wantFlow("xtls-rprx-vision")},
+		"flow udp443 dropped":    {vless(map[string]string{"flow": "xtls-rprx-vision-udp443"}), wantFlow("")},
+		"flow udp443x2 dropped":  {vless(map[string]string{"flow": "xtls-rprx-vision-udp443-udp443"}), wantFlow("")},
+		"flow none dropped":      {vless(map[string]string{"flow": "none"}), wantFlow("")},
+		"fp unsafe -> chrome":    {vless(map[string]string{"fp": "unsafe"}), wantFP("chrome")},
+		"fp qq kept":             {vless(map[string]string{"fp": "qq"}), wantFP("qq")},
+		"fp QQ -> qq":            {vless(map[string]string{"fp": "QQ"}), wantFP("qq")},
+		"fp hellochrome_120":     {vless(map[string]string{"fp": "hellochrome_120"}), wantFP("chrome")},
+		"fp random -> chrome":    {vless(map[string]string{"fp": "random"}), wantFP("chrome")},
+		"fp randomized kept":     {vless(map[string]string{"fp": "randomized"}), wantFP("randomized")},
+		"trojan fp unsafe":       {mkEP("trojan", "1.2.3.4:443", map[string]string{"password": "P", "sni": "s", "fp": "unsafe"}), wantFP("chrome")},
+		"reality without fp":     {vless(map[string]string{"security": "reality", "pbk": testPBK, "sid": ""}), wantFP("chrome")},
+		"reality vision firefox": {vless(map[string]string{"security": "reality", "pbk": testPBK, "sid": "0123456789abcdef", "flow": "xtls-rprx-vision", "fp": "firefox"}), wantFP("firefox")},
+		"reality padded std pbk": {vless(map[string]string{"security": "reality", "pbk": testWGKey, "sid": "ab"}), func(t *testing.T, ob map[string]any) {
+			if got := str(t, sub(t, tlsOf(t, ob), "reality"), "public_key"); got != testPBK {
+				t.Fatalf("public_key = %q, want base64url %q", got, testPBK)
+			}
+		}},
+		"ws path ok": {vless(map[string]string{"net": "ws", "path": "/ws%2Fx?ed=2048"}), func(t *testing.T, ob map[string]any) {
+			if str(t, sub(t, ob, "transport"), "path") != "/ws%2Fx?ed=2048" {
+				t.Fatal("valid ws path must be emitted unchanged")
+			}
+		}},
+		"tuic congestion BBR": {mkEP("tuic", "1.2.3.4:443", map[string]string{"uuid": testUUID, "password": "P", "sni": "s", "congestion": "BBR", "udp_relay_mode": "QUIC"}), func(t *testing.T, ob map[string]any) {
+			if str(t, ob, "congestion_control") != "bbr" || str(t, ob, "udp_relay_mode") != "quic" {
+				t.Fatalf("tuic not normalised: %v", ob)
+			}
+		}},
+		"tuic bogus options omitted": {mkEP("tuic", "1.2.3.4:443", map[string]string{"uuid": testUUID, "password": "P", "sni": "s", "congestion": "reno", "udp_relay_mode": "xx"}), func(t *testing.T, ob map[string]any) {
+			if _, ok := ob["congestion_control"]; ok {
+				t.Fatal("unknown congestion_control must be omitted")
+			}
+			if _, ok := ob["udp_relay_mode"]; ok {
+				t.Fatal("unknown udp_relay_mode must be omitted")
+			}
+		}},
+		"ss method upper": {mkEP("ss", "1.2.3.4:8388", map[string]string{"method": "AES-256-GCM", "password": "P"}), func(t *testing.T, ob map[string]any) {
+			if str(t, ob, "method") != "aes-256-gcm" {
+				t.Fatalf("method = %v", ob["method"])
+			}
+		}},
+		"hy2 obfs none": {mkEP("hysteria2", "1.2.3.4:443", map[string]string{"auth": "A", "sni": "s", "obfs": "none"}), func(t *testing.T, ob map[string]any) {
+			if _, ok := ob["obfs"]; ok {
+				t.Fatal("obfs=none must emit no obfs block")
+			}
+		}},
+	}
+}
+
+func TestIssue60RejectedEndpointsAreDropped(t *testing.T) {
+	for name, ep := range issue60Rejected() {
+		t.Run(name, func(t *testing.T) {
+			jsonBytes, updated, err := Generate([]subscription.Endpoint{ep}, Defaults())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if updated[0].Config["socks5_addr"] != "" {
+				t.Fatalf("endpoint should be dropped, got socks5_addr %q", updated[0].Config["socks5_addr"])
+			}
+			var root map[string]any
+			if err := json.Unmarshal(jsonBytes, &root); err != nil {
+				t.Fatal(err)
+			}
+			if outs := root["outbounds"].([]any); len(outs) != 1 {
+				t.Fatalf("only the direct outbound should remain, got %d", len(outs))
+			}
+			if _, ok := root["endpoints"]; ok {
+				t.Fatal("dropped wireguard must not leave an endpoints block")
+			}
+		})
+	}
+}
+
+func TestIssue60AcceptedEndpointsAreNormalised(t *testing.T) {
+	for name, tc := range issue60Accepted() {
+		t.Run(name, func(t *testing.T) {
+			ob, err := outboundFromEndpoint(tc.ep)
+			if err != nil {
+				t.Fatalf("should be accepted: %v", err)
+			}
+			tc.check(t, ob)
+		})
+	}
+}
+
+var allowedFP = map[string]bool{"chrome": true, "firefox": true, "safari": true, "edge": true, "ios": true, "android": true, "360": true, "qq": true, "random": true, "randomized": true}
+
+// issue60Config generates one config holding every accepted and rejected
+// case, as a real subscription would.
+func issue60Config(t *testing.T) ([]byte, []subscription.Endpoint, int) {
+	t.Helper()
+	var eps []subscription.Endpoint
+	for _, tc := range issue60Accepted() {
+		eps = append(eps, tc.ep)
+	}
+	accepted := len(eps)
+	for _, ep := range issue60Rejected() {
+		eps = append(eps, ep)
+	}
+	eps = append(eps, mkEP("wireguard", "1.2.3.4:51820", map[string]string{"private_key": testWGKey, "public_key": testWGKey}))
+	accepted++
+	jsonBytes, updated, err := Generate(eps, Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return jsonBytes, updated, accepted
+}
+
+func TestIssue60GeneratedConfigOnlyHasAcceptedValues(t *testing.T) {
+	jsonBytes, updated, accepted := issue60Config(t)
+	pinned := 0
+	for _, ep := range updated {
+		if ep.Config["socks5_addr"] != "" {
+			pinned++
+		}
+	}
+	if pinned != accepted {
+		t.Fatalf("pinned %d endpoints, want %d", pinned, accepted)
+	}
+	var root struct {
+		Outbounds []map[string]any `json:"outbounds"`
+	}
+	if err := json.Unmarshal(jsonBytes, &root); err != nil {
+		t.Fatal(err)
+	}
+	for _, ob := range root.Outbounds {
+		if f, ok := ob["flow"]; ok && f != "xtls-rprx-vision" {
+			t.Errorf("outbound %v has flow %v", ob["tag"], f)
+		}
+		tls, _ := ob["tls"].(map[string]any)
+		if utls, _ := tls["utls"].(map[string]any); utls != nil {
+			if fp, _ := utls["fingerprint"].(string); !allowedFP[fp] {
+				t.Errorf("outbound %v has fingerprint %q", ob["tag"], fp)
+			}
+		}
+		if r, _ := tls["reality"].(map[string]any); r != nil && utls(tls) == nil {
+			t.Errorf("outbound %v has reality without utls", ob["tag"])
+		}
+	}
+}
+
+func utls(tls map[string]any) map[string]any {
+	u, _ := tls["utls"].(map[string]any)
+	return u
+}
+
+// Runs the real binary over the generated config when sing-box is on PATH
+// (CI images, or a shim around the pinned docker image).
+func TestIssue60GeneratedConfigPassesSingboxCheck(t *testing.T) {
+	bin, err := exec.LookPath("sing-box")
+	if err != nil {
+		t.Skip("sing-box not on PATH")
+	}
+	jsonBytes, _, _ := issue60Config(t)
+	path := filepath.Join(t.TempDir(), "singbox.json")
+	if err := os.WriteFile(path, jsonBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(bin, "check", "-c", path).CombinedOutput()
+	if err != nil {
+		t.Fatalf("sing-box check failed: %v\n%s", err, out)
+	}
+}
+
+func TestPortRangeExhaustion(t *testing.T) {
+	var eps []subscription.Endpoint
+	for i := 0; i < 5; i++ {
+		eps = append(eps, mkEP("trojan", "1.2.3.4:443", map[string]string{"password": "P"}))
+	}
+	cfg := Defaults()
+	cfg.BasePort = 65534
+	jsonBytes, updated, err := Generate(eps, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root struct {
+		Inbounds []struct {
+			ListenPort int `json:"listen_port"`
+		} `json:"inbounds"`
+	}
+	if err := json.Unmarshal(jsonBytes, &root); err != nil {
+		t.Fatal(err)
+	}
+	if len(root.Inbounds) != 2 {
+		t.Fatalf("want 2 inbounds (65534, 65535), got %d", len(root.Inbounds))
+	}
+	for _, in := range root.Inbounds {
+		if in.ListenPort > 65535 {
+			t.Fatalf("listen_port %d out of range", in.ListenPort)
+		}
+	}
+	for i, ep := range updated {
+		pinned := ep.Config["socks5_addr"] != ""
+		if pinned != (i < 2) {
+			t.Fatalf("endpoint %d pinned=%v", i, pinned)
+		}
 	}
 }

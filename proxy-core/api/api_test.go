@@ -1,13 +1,16 @@
 package api
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -243,5 +246,167 @@ func TestBasicAuth_OnlyWhenEnvSet(t *testing.T) {
 	resp, _ = http.DefaultClient.Do(req)
 	if resp.StatusCode != 200 {
 		t.Errorf("correct creds: expected 200, got %d", resp.StatusCode)
+	}
+}
+
+const bundleBaseYAML = `subscription:
+    sources: []
+sidecars:
+    masterdns:
+        enabled: false
+    amneziawg:
+        enabled: false
+    trusttunnel:
+        enabled: false
+    psiphon:
+        enabled: false
+    tor:
+        enabled: false
+`
+
+type bundleUploadResp struct {
+	SidecarsEnabled []string `json:"sidecars_enabled"`
+	Warning         string   `json:"warning"`
+	Result          struct {
+		WireGuardConf string `json:"wireguard_conf"`
+		Skipped       []struct {
+			File   string `json:"file"`
+			Reason string `json:"reason"`
+		} `json:"skipped"`
+	} `json:"result"`
+}
+
+// postBundle uploads files as a zip to handleBundleUpload. The handler extracts
+// relative to the working directory, so callers t.Chdir into a temp dir first.
+func postBundle(t *testing.T, s *Server, files map[string]string) bundleUploadResp {
+	t.Helper()
+	var zb bytes.Buffer
+	zw := zip.NewWriter(&zb)
+	for name, body := range files {
+		f, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	fw, err := mw.CreateFormFile("bundle", "srv.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write(zb.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/bundles", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	s.handleBundleUpload(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upload status %d: %s", rec.Code, rec.Body)
+	}
+	var resp bundleUploadResp
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode %s: %v", rec.Body, err)
+	}
+	if resp.Warning != "" {
+		t.Fatalf("config not patched: %s", resp.Warning)
+	}
+	return resp
+}
+
+func TestBundleUpload_EnablesSuppliedSidecarsAndReportsSkipped(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cfgPath := filepath.Join(".", "config.yaml")
+	mustWriteFile(t, cfgPath, bundleBaseYAML)
+	s, _ := newTestMux(t, cfgPath, "", nil)
+
+	files := map[string]string{
+		"srv/subscription.txt":             "vless://abc@example.com:443?type=tcp#s",
+		"srv/moav-x-wg.conf":               "[Interface]\nPrivateKey = aaa\n",
+		"srv/moav-x-wgws.conf":             "[Interface]\nPrivateKey = ccc\n",
+		"srv/moav-x-awg.conf":              "[Interface]\nPrivateKey = bbb\nJc = 4\n",
+		"srv/trusttunnel.toml":             "[endpoint]\nhostname = \"t.example.com\"\n",
+		"srv/masterdns-client_config.toml": "DOMAINS = m.example.com\nENCRYPTION_KEY = 00ff\nDATA_ENCRYPTION_METHOD = 5\n",
+	}
+	resp := postBundle(t, s, files)
+
+	if want := []string{"masterdns", "amneziawg", "trusttunnel"}; !reflect.DeepEqual(resp.SidecarsEnabled, want) {
+		t.Errorf("sidecars_enabled = %v, want %v", resp.SidecarsEnabled, want)
+	}
+	cfg := mustLoadConfig(t, cfgPath)
+	sc := cfg.Sidecars
+	if !sc.MasterDNS.Enabled || !sc.AmneziaWG.Enabled || !sc.TrustTunnel.Enabled {
+		t.Errorf("supplied sidecars not enabled: %+v", sc)
+	}
+	if sc.Psiphon.Enabled || sc.Tor.Enabled || sc.DNSTT.Enabled {
+		t.Errorf("sidecars the bundle did not supply were enabled: %+v", sc)
+	}
+
+	if len(resp.Result.Skipped) != 1 || resp.Result.Skipped[0].File != "moav-x-wgws.conf" ||
+		!strings.Contains(resp.Result.Skipped[0].Reason, "wstunnel") {
+		t.Errorf("skipped = %+v", resp.Result.Skipped)
+	}
+	if _, err := os.Stat(filepath.Join("data", "srv", "moav-x-wgws.conf")); err != nil {
+		t.Errorf("skipped file must stay on disk: %v", err)
+	}
+	if !strings.HasSuffix(resp.Result.WireGuardConf, "moav-x-wg.conf") {
+		t.Errorf("wireguard_conf = %q", resp.Result.WireGuardConf)
+	}
+
+	before := readString(t, cfgPath)
+	again := postBundle(t, s, files)
+	if len(again.SidecarsEnabled) != 0 {
+		t.Errorf("re-import enabled %v", again.SidecarsEnabled)
+	}
+	if after := readString(t, cfgPath); after != before {
+		t.Errorf("re-import changed config.yaml:\n--- before\n%s\n--- after\n%s", before, after)
+	}
+}
+
+func TestStartEnabledSidecars_SubsetOfInput(t *testing.T) {
+	// Docker is absent in CI and present on some dev machines; both are valid.
+	// What must hold either way: no panic, and every reported kind was asked for.
+	s := &Server{}
+	if got := s.startEnabledSidecars(nil); got != nil {
+		t.Fatalf("no kinds: want nil, got %v", got)
+	}
+	in := []string{"amneziawg", "masterdns"}
+	for _, kind := range s.startEnabledSidecars(in) {
+		if kind != in[0] && kind != in[1] {
+			t.Fatalf("reported a kind that was not requested: %q", kind)
+		}
+	}
+}
+
+func TestBundleUpload_NoSidecarConfigsEnablesNothing(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cfgPath := filepath.Join(".", "config.yaml")
+	mustWriteFile(t, cfgPath, bundleBaseYAML)
+	s, _ := newTestMux(t, cfgPath, "", nil)
+
+	resp := postBundle(t, s, map[string]string{
+		"srv/subscription.txt": "vless://abc@example.com:443?type=tcp#s",
+		"srv/moav-x-wg.conf":   "[Interface]\nPrivateKey = aaa\n",
+	})
+	if len(resp.SidecarsEnabled) != 0 || len(resp.Result.Skipped) != 0 {
+		t.Errorf("sidecars_enabled = %v, skipped = %+v", resp.SidecarsEnabled, resp.Result.Skipped)
+	}
+	sc := mustLoadConfig(t, cfgPath).Sidecars
+	for name, on := range map[string]bool{
+		"masterdns": sc.MasterDNS.Enabled, "amneziawg": sc.AmneziaWG.Enabled, "trusttunnel": sc.TrustTunnel.Enabled,
+		"psiphon": sc.Psiphon.Enabled, "tor": sc.Tor.Enabled, "dnstt": sc.DNSTT.Enabled,
+	} {
+		if on {
+			t.Errorf("%s enabled by a bundle with no sidecar config", name)
+		}
 	}
 }

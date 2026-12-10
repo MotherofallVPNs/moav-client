@@ -21,16 +21,26 @@ import (
 
 // Result describes what was extracted from a bundle import.
 type Result struct {
-	Name              string   `json:"name"`              // directory we extracted into (data/<name>/)
-	Files             []string `json:"files"`             // relative paths of extracted files
-	SubscriptionPath  string   `json:"subscription_path"` // first subscription.txt found, if any
-	WireGuardConfPath string   `json:"wireguard_conf"`    // wireguard.conf path
-	AmneziaWGConfPath string   `json:"amneziawg_conf"`    // amneziawg.conf path
-	MasterDNSDomain   string   `json:"masterdns_domain"`  // parsed from masterdns-instructions.txt
-	MasterDNSKey      string   `json:"masterdns_key"`     // parsed from masterdns-instructions.txt
-	MasterDNSMethod   string   `json:"masterdns_method"`  // parsed from masterdns-instructions.txt
-	TrustTunnelPath   string   `json:"trusttunnel_path"`  // trusttunnel.toml path
+	Name              string    `json:"name"`              // directory we extracted into (data/<name>/)
+	Files             []string  `json:"files"`             // relative paths of extracted files
+	SubscriptionPath  string    `json:"subscription_path"` // first subscription.txt found, if any
+	WireGuardConfPath string    `json:"wireguard_conf"`    // wireguard.conf path
+	AmneziaWGConfPath string    `json:"amneziawg_conf"`    // amneziawg.conf path
+	MasterDNSDomain   string    `json:"masterdns_domain"`  // from masterdns-client_config.toml or -instructions.txt
+	MasterDNSKey      string    `json:"masterdns_key"`     // from masterdns-client_config.toml or -instructions.txt
+	MasterDNSMethod   string    `json:"masterdns_method"`  // from masterdns-client_config.toml or -instructions.txt
+	TrustTunnelPath   string    `json:"trusttunnel_path"`  // trusttunnel.toml path
+	XrayConfigPaths   []string  `json:"xray_configs"`      // xdns-config.json / xdns-direct-config.json
+	Skipped           []Skipped `json:"skipped"`           // extracted but not wired into config
 }
+
+// Skipped is a bundle member the client recognises but cannot use yet.
+type Skipped struct {
+	File   string `json:"file"`
+	Reason string `json:"reason"`
+}
+
+const reasonWGWS = "WG-over-wstunnel: no client transport yet"
 
 // Extract unpacks a zip into <baseDir>/<name>/ and reports what it found.
 // name is sanitized to a safe directory component; if empty we derive one
@@ -63,7 +73,7 @@ func Extract(zipBytes []byte, baseDir, requestedName string) (*Result, error) {
 		return nil, err
 	}
 
-	res := &Result{Name: name}
+	res := &Result{Name: name, Skipped: []Skipped{}}
 	for _, f := range r.File {
 		if f.FileInfo().IsDir() {
 			continue
@@ -121,12 +131,16 @@ func Extract(zipBytes []byte, baseDir, requestedName string) (*Result, error) {
 		switch {
 		case base == "subscription.txt":
 			res.SubscriptionPath = outPath
+		case strings.HasSuffix(base, "-wgws.conf"):
+			res.Skipped = append(res.Skipped, Skipped{File: clean, Reason: reasonWGWS})
 		case base == "amneziawg.conf" || strings.HasSuffix(base, "-awg.conf"):
 			res.AmneziaWGConfPath = outPath
 		case base == "wireguard.conf" || strings.HasSuffix(base, "-wg.conf"):
 			res.WireGuardConfPath = outPath
 		case base == "trusttunnel.toml":
 			res.TrustTunnelPath = outPath
+		case base == "xdns-config.json" || base == "xdns-direct-config.json":
+			res.XrayConfigPaths = append(res.XrayConfigPaths, outPath)
 		case base == "masterdns-client_config.toml":
 			// v2 format: a flat KEY = value file (MasterDnsVPN / MahsaNG).
 			d, k, m := parseMasterDNSToml(string(body))

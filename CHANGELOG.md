@@ -5,6 +5,51 @@ All notable changes to moav-client are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [1.5.1] — 2026-12-10
+
+Robustness and privacy release on top of 1.5.0. A malformed field in one subscription entry no longer stops a whole protocol core, the AmneziaWG sidecar no longer resolves names outside its tunnel, bundle import finishes the job it started, and the bundle's XDNS configs are usable.
+
+### Security
+- **AmneziaWG sidecar no longer leaks DNS outside the tunnel.** microsocks
+  resolved SOCKS5 hostnames through Docker's `127.0.0.11`, which forwards
+  host-inherited resolvers from the host's network namespace, so every
+  lookup left over the host's default route in clear while the connection
+  itself used awg0. The entrypoint now writes the conf's `DNS =` servers
+  (default `1.1.1.1`, also added when the conf lists only IPv6 servers) to
+  `/etc/resolv.conf`, so lookups go over awg0.
+  `tests/amneziawg-sidecar-test.sh` gates it in CI.
+
+### Added
+- **XDNS endpoints from the bundle**: `xdns-config.json` / `xdns-direct-config.json` are imported and run on the Xray core unmodified (`xray.xdns_resolvers` overrides the public resolvers). They arrive **disabled** — a DNS tunnel runs at ~24-60 kbit/s, and the prober times the local SOCKS accept rather than the tunnel, so the latency strategy would otherwise prefer them. Enable them when only DNS gets out.
+
+### Fixed
+- **One bad endpoint no longer takes down every sing-box or Xray exit**
+  ([#60](https://github.com/MotherofallVPNs/moav-client/issues/60)). Both
+  cores read one config file for all endpoints, and the generators copied
+  subscription fields through unchecked, so a single `flow=xtls-rprx-vision-udp443`,
+  `fp=unsafe`, Reality link without `fp`, malformed `pbk`/`sid`, out-of-range
+  port or `%..` in a ws path made the core refuse to start. The generators now
+  normalise or drop such endpoints (rules in `docs/ARCHITECTURE.md`), and
+  proxy-core runs `sing-box check` / `xray run -test` on the new file before
+  replacing the running one. A rejected config is kept as `<path>.rejected`
+  and the previous one stays live. MTProxy endpoints are now skipped: Xray has
+  no `mtproto` outbound, and emitting one stopped Xray for every xhttp endpoint.
+- **Bundle import enables the sidecars it configures.** MasterDNS, AmneziaWG and
+  TrustTunnel configs from an imported bundle were wired in but left disabled,
+  so their endpoints never appeared until toggled by hand. Import now enables
+  each sidecar the bundle supplies, starts its container, and lists them in
+  `sidecars_enabled` (`sidecars_missing` names any whose image was never built);
+  re-importing the same bundle leaves `config.yaml` unchanged.
+- **Bundle import reports the `-wgws.conf` it skips.** The WG-over-wstunnel conf
+  was dropped silently; it now stays on disk and appears in the import result's
+  `skipped` list with a reason, and in the log.
+- **`/api/stats` no longer races with live traffic.** `Stats.Snapshot` copied
+  each endpoint's counters with a plain struct copy while the tunnels updated
+  them with `sync/atomic`, a data race the detector caught intermittently in CI
+  (`balancer.go:319`, `countingConn.Write`). Snapshot now reads every counter
+  atomically. On 64-bit builds the old read was only ever stale; on 32-bit
+  (armv7) it could return a torn byte or dial counter.
+
 ## [1.5.0] — 2026-11-23
 
 Security and correctness release, paired with MoaV 2.5.0. proxy-core moves to Go 1.27 with MPTCP turned off on every Go listener (CVE-2026-98432), the Xray and sing-box sidecars pick up their upstream security releases, and routing now classifies hostnames before dialling, so in-country names go direct and never expose a MoaV exit server's IP. The TrustTunnel sidecar moves to client 1.3.0 to pair with endpoint 1.3.1, nothing in the stack floats any more, and Renovate tracks dependencies. Some existing installs have to act: read the section below before updating.

@@ -114,19 +114,23 @@ func (p *Prober) ProbeOne(ep subscription.Endpoint) subscription.Endpoint {
 	updated := ep // copy
 
 	probedAddr := ep.Address
+	timeout := p.Timeout
+	if d, err := time.ParseDuration(ep.Config["probe_timeout"]); err == nil && d > 0 {
+		timeout = d
+	}
 	// One probe attempt against whichever address applies to this endpoint.
 	// SOCKS5 probe (socks5_addr set) sends a CONNECT to a well-known target so
 	// the measurement reflects the whole tunnel, not just the loopback.
 	attempt := func() (int64, string, error) {
 		if socksAddr := ep.Config["socks5_addr"]; socksAddr != "" {
 			probedAddr = socksAddr
-			return socksConnect(socksAddr, p.probeTarget(), p.Timeout)
+			return socksConnect(socksAddr, p.probeTarget(), timeout)
 		}
 		if ep.Protocol == "sidecar" {
 			probedAddr = "127.0.0.1:1080"
-			return tcpConnect("127.0.0.1:1080", p.Timeout)
+			return tcpConnect("127.0.0.1:1080", timeout)
 		}
-		return tcpConnect(ep.Address, p.Timeout)
+		return tcpConnect(ep.Address, timeout)
 	}
 
 	lat, status, perr := attempt()

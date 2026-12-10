@@ -77,6 +77,7 @@ subscription:
     - name: "بتا"
       file: ./beta.txt
       wireguard_files: [beta-wg.conf]
+      xray_configs: [beta/xdns-config.json, beta/xdns-direct-config.json]
 load_balancing:
   strategy: weighted
   probe_on_start: false
@@ -124,6 +125,7 @@ singbox:
 xray:
   enabled: false
   base_port: 21800
+  xdns_resolvers: ["10.10.34.34:53", "178.22.122.100:53"]
 sni_spoof:
   enabled: true
   default_fake_sni: fake.example
@@ -143,7 +145,8 @@ sni_spoof:
 		WireGuardFiles: []string{"a.conf", "b c.conf"},
 		Sources: []SourceConfig{
 			{Name: "alpha", URL: "https://alpha.example/sub"},
-			{Name: "بتا", File: "./beta.txt", WireGuardFiles: []string{"beta-wg.conf"}},
+			{Name: "بتا", File: "./beta.txt", WireGuardFiles: []string{"beta-wg.conf"},
+				XrayConfigs: []string{"beta/xdns-config.json", "beta/xdns-direct-config.json"}},
 		},
 	}
 	if !reflect.DeepEqual(cfg.Subscription, wantSub) {
@@ -182,7 +185,8 @@ sni_spoof:
 		t.Errorf("singbox = %+v, want %+v", got, want)
 	}
 	// Keys absent from a present section keep their defaults.
-	if got, want := cfg.Xray, (XrayConfig{Enabled: false, ListenHost: "0.0.0.0", DialHost: "xray", BasePort: 21800, OutputPath: "data/xray.json"}); got != want {
+	if got, want := cfg.Xray, (XrayConfig{Enabled: false, ListenHost: "0.0.0.0", DialHost: "xray", BasePort: 21800, OutputPath: "data/xray.json",
+		XDNSResolvers: []string{"10.10.34.34:53", "178.22.122.100:53"}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("xray = %+v, want %+v", got, want)
 	}
 	if got, want := cfg.SNISpoof, (SNISpoofConfig{

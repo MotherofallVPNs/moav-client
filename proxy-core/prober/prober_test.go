@@ -2,9 +2,12 @@ package prober
 
 import (
 	"bytes"
+	"io"
 	"log"
+	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MotherofallVPNs/moav-client/proxy-core/subscription"
 )
@@ -49,5 +52,69 @@ func TestProbeAll_SkipsDisabled(t *testing.T) {
 		if strings.Contains(out, "probe cycle:") {
 			t.Errorf("cycle summary missing disabled-count suffix when present; got: %s", out)
 		}
+	}
+}
+
+// slowSOCKS answers the SOCKS5 greeting at once and the CONNECT after delay,
+// like Xray's XDNS outbound does under a slow handshake.
+func slowSOCKS(t *testing.T, delay time.Duration) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				buf := make([]byte, 262)
+				if _, err := io.ReadFull(c, buf[:3]); err != nil {
+					return
+				}
+				_, _ = c.Write([]byte{5, 0})
+				if _, err := io.ReadFull(c, buf[:4]); err != nil {
+					return
+				}
+				n := map[byte]int{1: 4, 4: 16}[buf[3]]
+				if buf[3] == 3 {
+					if _, err := io.ReadFull(c, buf[:1]); err != nil {
+						return
+					}
+					n = int(buf[0])
+				}
+				if _, err := io.ReadFull(c, buf[:n+2]); err != nil {
+					return
+				}
+				time.Sleep(delay)
+				_, _ = c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+				_, _ = io.Copy(io.Discard, c)
+			}(c)
+		}
+	}()
+	return ln.Addr().String()
+}
+
+func TestProbeOne_PerEndpointTimeout(t *testing.T) {
+	addr := slowSOCKS(t, 300*time.Millisecond)
+	p := New()
+	p.Timeout = 100 * time.Millisecond
+	p.Target = "127.0.0.1:80" // not :443, so no TLS step
+
+	ep := subscription.Endpoint{ID: "x", Enabled: true, Config: map[string]string{"socks5_addr": addr}}
+	if got := p.ProbeOne(ep).Status; got != "timeout" {
+		t.Fatalf("default timeout: status = %q, want timeout", got)
+	}
+	ep.Config["probe_timeout"] = "2s"
+	if got := p.ProbeOne(ep).Status; got != "ok" {
+		t.Fatalf("probe_timeout=2s: status = %q, want ok", got)
+	}
+	ep.Config["probe_timeout"] = "bogus"
+	if got := p.ProbeOne(ep).Status; got != "timeout" {
+		t.Fatalf("unparseable probe_timeout must fall back to the default: status = %q", got)
 	}
 }

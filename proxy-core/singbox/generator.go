@@ -6,14 +6,24 @@
 package singbox
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net"
 	"strconv"
 	"strings"
 
+	"github.com/MotherofallVPNs/moav-client/proxy-core/fieldcheck"
 	"github.com/MotherofallVPNs/moav-client/proxy-core/subscription"
 )
+
+// errUnsupported marks endpoints sing-box can't express at all (xhttp etc.);
+// those are expected and not logged. Any other error means the endpoint's
+// fields would make sing-box refuse the whole config.
+var errUnsupported = errors.New("unsupported by sing-box")
 
 // Config holds the generator inputs.
 type Config struct {
@@ -64,6 +74,7 @@ func Generate(eps []subscription.Endpoint, cfg Config) (jsonBytes []byte, update
 	var routeRules []map[string]any
 
 	port := cfg.BasePort
+	exhausted := 0
 	for i := range updated {
 		ep := updated[i]
 		if ep.Protocol == "sidecar" {
@@ -73,41 +84,36 @@ func Generate(eps []subscription.Endpoint, cfg Config) (jsonBytes []byte, update
 
 		// WireGuard uses sing-box's newer "endpoints" section, not "outbounds".
 		// (AmneziaWG variants stay outside sing-box — they need a dedicated sidecar.)
-		if ep.Protocol == "wireguard" {
-			wgEp, ok := wireguardEndpointBlock(ep)
-			if !ok {
-				continue
-			}
-			tag := fmt.Sprintf("ep-%d", i)
-			wgEp["tag"] = "wg-" + tag
-			endpointsBlock = append(endpointsBlock, wgEp)
-
-			inbounds = append(inbounds, map[string]any{
-				"type":        "socks",
-				"tag":         "in-" + tag,
-				"listen":      cfg.ListenHost,
-				"listen_port": port,
-			})
-			routeRules = append(routeRules, map[string]any{
-				"inbound":  []string{"in-" + tag},
-				"outbound": "wg-" + tag,
-			})
-
-			updated[i].Config = ensureConfigMap(updated[i].Config)
-			updated[i].Config["socks5_addr"] = net.JoinHostPort(cfg.DialHost, strconv.Itoa(port))
-			port++
-			continue
-		}
-
-		ob, ok := outboundFromEndpoint(ep)
-		if !ok {
-			// Unsupported by sing-box (xhttp, amneziawg, etc.) — caller may
-			// still expose this endpoint via a sidecar with its own socks5_addr.
-			continue
-		}
+		var (
+			block  map[string]any
+			err    error
+			outTag string
+			isWG   = ep.Protocol == "wireguard"
+		)
 		tag := fmt.Sprintf("ep-%d", i)
-		ob["tag"] = "out-" + tag
-		outbounds = append(outbounds, ob)
+		if isWG {
+			block, err = wireguardEndpointBlock(ep)
+			outTag = "wg-" + tag
+		} else {
+			block, err = outboundFromEndpoint(ep)
+			outTag = "out-" + tag
+		}
+		if err != nil {
+			if !errors.Is(err, errUnsupported) {
+				log.Printf("singbox: dropping %s (%s): %v", tag, ep.ID, err)
+			}
+			continue
+		}
+		if port > 65535 {
+			exhausted++
+			continue
+		}
+		block["tag"] = outTag
+		if isWG {
+			endpointsBlock = append(endpointsBlock, block)
+		} else {
+			outbounds = append(outbounds, block)
+		}
 
 		inbounds = append(inbounds, map[string]any{
 			"type":        "socks",
@@ -117,12 +123,15 @@ func Generate(eps []subscription.Endpoint, cfg Config) (jsonBytes []byte, update
 		})
 		routeRules = append(routeRules, map[string]any{
 			"inbound":  []string{"in-" + tag},
-			"outbound": "out-" + tag,
+			"outbound": outTag,
 		})
 
 		updated[i].Config = ensureConfigMap(updated[i].Config)
 		updated[i].Config["socks5_addr"] = net.JoinHostPort(cfg.DialHost, strconv.Itoa(port))
 		port++
+	}
+	if exhausted > 0 {
+		log.Printf("singbox: port range exhausted after %d endpoints; remaining %d endpoints left unpinned", len(inbounds), exhausted)
 	}
 
 	// Always include a "direct" outbound so failed routes fall back somewhere
@@ -166,14 +175,22 @@ func ensureConfigMap(m map[string]string) map[string]string {
 // wireguardEndpointBlock builds a sing-box 1.12+ "endpoints[]" entry for a
 // WireGuard endpoint. We use the modern endpoint shape rather than the
 // deprecated wireguard outbound so the config stays valid going forward.
-func wireguardEndpointBlock(ep subscription.Endpoint) (map[string]any, bool) {
-	host, port, err := splitHostPort(ep.Address)
+func wireguardEndpointBlock(ep subscription.Endpoint) (map[string]any, error) {
+	host, port, err := fieldcheck.HostPort(ep.Address)
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 	c := ep.Config
 	if c["private_key"] == "" || c["public_key"] == "" {
-		return nil, false
+		return nil, errors.New("wireguard: missing private_key or public_key")
+	}
+	privKey, err := wgKey("private_key", c["private_key"])
+	if err != nil {
+		return nil, err
+	}
+	pubKey, err := wgKey("public_key", c["public_key"])
+	if err != nil {
+		return nil, err
 	}
 
 	addresses := splitNonEmpty(c["address"], ",")
@@ -193,20 +210,33 @@ func wireguardEndpointBlock(ep subscription.Endpoint) (map[string]any, bool) {
 	peer := map[string]any{
 		"address":     host,
 		"port":        port,
-		"public_key":  c["public_key"],
+		"public_key":  pubKey,
 		"allowed_ips": allowed,
 	}
 	if c["psk"] != "" {
-		peer["pre_shared_key"] = c["psk"]
+		psk, err := wgKey("psk", c["psk"])
+		if err != nil {
+			return nil, err
+		}
+		peer["pre_shared_key"] = psk
 	}
 	ep1 := map[string]any{
 		"type":        "wireguard",
 		"address":     addresses,
-		"private_key": c["private_key"],
+		"private_key": privKey,
 		"mtu":         mtu,
 		"peers":       []map[string]any{peer},
 	}
-	return ep1, true
+	return ep1, nil
+}
+
+// wgKey re-encodes a 32-byte key in the padded std base64 sing-box decodes.
+func wgKey(name, s string) (string, error) {
+	b, err := fieldcheck.Key32(s)
+	if err != nil {
+		return "", fmt.Errorf("wireguard %s: %w", name, err)
+	}
+	return base64.StdEncoding.EncodeToString(b), nil
 }
 
 func splitNonEmpty(s, sep string) []string {
@@ -241,7 +271,7 @@ func applySpoof(ob map[string]any, ep subscription.Endpoint) {
 	if ep.Config["security"] == "reality" {
 		return
 	}
-	host, port, err := splitHostPort(via)
+	host, port, err := fieldcheck.HostPort(via)
 	if err != nil {
 		return
 	}
@@ -249,42 +279,42 @@ func applySpoof(ob map[string]any, ep subscription.Endpoint) {
 	ob["server_port"] = port
 }
 
-// outboundFromEndpoint maps a parsed subscription endpoint to a sing-box outbound
-// block. Returns ok=false for protocols we can't express.
-func outboundFromEndpoint(ep subscription.Endpoint) (map[string]any, bool) {
-	host, port, err := splitHostPort(ep.Address)
+// outboundFromEndpoint maps a parsed subscription endpoint to a sing-box
+// outbound block. errUnsupported means sing-box can't express it; any other
+// error means a field would make sing-box reject the config.
+func outboundFromEndpoint(ep subscription.Endpoint) (map[string]any, error) {
+	host, port, err := fieldcheck.HostPort(ep.Address)
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 
-	var (
-		ob map[string]any
-		ok bool
-	)
+	var ob map[string]any
 	switch ep.Protocol {
 	case "vless":
-		ob, ok = vlessOutbound(ep, host, port)
+		ob, err = vlessOutbound(ep, host, port)
 	case "trojan":
-		ob, ok = trojanOutbound(ep, host, port)
+		ob, err = trojanOutbound(ep, host, port)
 	case "anytls":
-		ob, ok = anytlsOutbound(ep, host, port)
+		ob, err = anytlsOutbound(ep, host, port)
 	case "ss":
-		ob, ok = ssOutbound(ep, host, port)
+		ob, err = ssOutbound(ep, host, port)
 	case "hysteria2":
-		ob, ok = hysteria2Outbound(ep, host, port)
+		ob, err = hysteria2Outbound(ep, host, port)
 	case "vmess":
-		ob, ok = vmessOutbound(ep, host, port)
+		ob, err = vmessOutbound(ep, host, port)
 	case "tuic":
-		ob, ok = tuicOutbound(ep, host, port)
+		ob, err = tuicOutbound(ep, host, port)
+	default:
+		return nil, errUnsupported
 	}
-	if !ok {
-		return nil, false
+	if err != nil {
+		return nil, err
 	}
 	applySpoof(ob, ep)
-	return ob, true
+	return ob, nil
 }
 
-func vlessOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, bool) {
+func vlessOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, error) {
 	c := ep.Config
 	ob := map[string]any{
 		"type":        "vless",
@@ -292,8 +322,8 @@ func vlessOutbound(ep subscription.Endpoint, host string, port int) (map[string]
 		"server_port": port,
 		"uuid":        c["uuid"],
 	}
-	if c["flow"] != "" {
-		ob["flow"] = c["flow"]
+	if f := fieldcheck.SingboxFlow(c["flow"]); f != "" {
+		ob["flow"] = f
 	}
 
 	// TLS / reality.
@@ -306,34 +336,34 @@ func vlessOutbound(ep subscription.Endpoint, host string, port int) (map[string]
 		if c["alpn"] != "" {
 			tls["alpn"] = strings.Split(c["alpn"], ",")
 		}
-		if c["fp"] != "" {
+		// Reality refuses to start without uTLS.
+		if c["fp"] != "" || security == "reality" {
 			tls["utls"] = map[string]any{
 				"enabled":     true,
 				"fingerprint": normalizeFingerprint(c["fp"]),
 			}
 		}
 		if security == "reality" {
+			pbk, err := fieldcheck.RealityPublicKey(c["pbk"])
+			if err != nil {
+				return nil, err
+			}
+			if err := fieldcheck.RealityShortID(c["sid"]); err != nil {
+				return nil, err
+			}
 			tls["reality"] = map[string]any{
 				"enabled":    true,
-				"public_key": c["pbk"],
+				"public_key": pbk,
 				"short_id":   c["sid"],
 			}
 		}
 		ob["tls"] = tls
 	}
 
-	// Transport.
-	t, ok := transportFromConfig(c)
-	if !ok {
-		return nil, false
-	}
-	if t != nil {
-		ob["transport"] = t
-	}
-	return ob, true
+	return withTransport(ob, c)
 }
 
-func trojanOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, bool) {
+func trojanOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, error) {
 	c := ep.Config
 	ob := map[string]any{
 		"type":        "trojan",
@@ -357,21 +387,25 @@ func trojanOutbound(ep subscription.Endpoint, host string, port int) (map[string
 		}
 		ob["tls"] = tls
 	}
-	t, ok := transportFromConfig(c)
-	if !ok {
-		return nil, false
+	return withTransport(ob, c)
+}
+
+func withTransport(ob map[string]any, c map[string]string) (map[string]any, error) {
+	t, err := transportFromConfig(c)
+	if err != nil {
+		return nil, err
 	}
 	if t != nil {
 		ob["transport"] = t
 	}
-	return ob, true
+	return ob, nil
 }
 
 // anytlsOutbound maps an AnyTLS endpoint to a sing-box `anytls` outbound.
 // AnyTLS is always TLS (it's in the name); we mirror the Trojan TLS block and
 // honour the insecure flag. utls fingerprint randomisation is enabled to blend
 // the ClientHello with common browsers.
-func anytlsOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, bool) {
+func anytlsOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, error) {
 	c := ep.Config
 	tls := map[string]any{
 		"enabled":     true,
@@ -392,21 +426,46 @@ func anytlsOutbound(ep subscription.Endpoint, host string, port int) (map[string
 		"password":    c["password"],
 		"tls":         tls,
 	}
-	return ob, true
+	return ob, nil
 }
 
-func ssOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, bool) {
+// ssMethods is sing-box's shadowsocks method set; the value is the 2022 key
+// length (0 = any password).
+var ssMethods = map[string]int{
+	"none": 0, "aes-128-gcm": 0, "aes-192-gcm": 0, "aes-256-gcm": 0,
+	"chacha20-ietf-poly1305": 0, "xchacha20-ietf-poly1305": 0,
+	"aes-128-ctr": 0, "aes-192-ctr": 0, "aes-256-ctr": 0,
+	"aes-128-cfb": 0, "aes-192-cfb": 0, "aes-256-cfb": 0,
+	"rc4-md5": 0, "chacha20-ietf": 0, "xchacha20": 0,
+	"2022-blake3-aes-128-gcm": 16, "2022-blake3-aes-256-gcm": 32,
+	"2022-blake3-chacha20-poly1305": 32,
+}
+
+func ssOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, error) {
 	c := ep.Config
+	method := strings.ToLower(c["method"])
+	keyLen, ok := ssMethods[method]
+	if !ok {
+		return nil, errors.New("shadowsocks: unknown method")
+	}
+	if keyLen > 0 {
+		// 2022 passwords are base64 keys, ":"-joined for multi-user.
+		for _, k := range strings.Split(c["password"], ":") {
+			if b, err := base64.StdEncoding.DecodeString(k); err != nil || len(b) != keyLen {
+				return nil, fmt.Errorf("shadowsocks: %s password is not a %d-byte base64 key", method, keyLen)
+			}
+		}
+	}
 	return map[string]any{
 		"type":        "shadowsocks",
 		"server":      host,
 		"server_port": port,
-		"method":      c["method"],
+		"method":      method,
 		"password":    c["password"],
-	}, true
+	}, nil
 }
 
-func hysteria2Outbound(ep subscription.Endpoint, host string, port int) (map[string]any, bool) {
+func hysteria2Outbound(ep subscription.Endpoint, host string, port int) (map[string]any, error) {
 	c := ep.Config
 	ob := map[string]any{
 		"type":        "hysteria2",
@@ -419,16 +478,22 @@ func hysteria2Outbound(ep subscription.Endpoint, host string, port int) (map[str
 			"insecure":    c["insecure"] == "1" || c["insecure"] == "true",
 		},
 	}
-	if c["obfs"] != "" {
+	if obfs := strings.ToLower(c["obfs"]); obfs != "" && obfs != "none" {
+		if obfs != "salamander" {
+			return nil, errors.New("hysteria2: unknown obfs type")
+		}
+		if c["obfs_password"] == "" {
+			return nil, errors.New("hysteria2: salamander obfs without password")
+		}
 		ob["obfs"] = map[string]any{
-			"type":     c["obfs"],
+			"type":     obfs,
 			"password": c["obfs_password"],
 		}
 	}
-	return ob, true
+	return ob, nil
 }
 
-func vmessOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, bool) {
+func vmessOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, error) {
 	c := ep.Config
 	ob := map[string]any{
 		"type":        "vmess",
@@ -443,44 +508,70 @@ func vmessOutbound(ep subscription.Endpoint, host string, port int) (map[string]
 			"server_name": c["host"],
 		}
 	}
-	t, ok := transportFromConfig(c)
-	if !ok {
-		return nil, false
-	}
-	if t != nil {
-		ob["transport"] = t
-	}
-	return ob, true
+	return withTransport(ob, c)
 }
 
-func tuicOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, bool) {
+func tuicOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, error) {
 	c := ep.Config
-	return map[string]any{
-		"type":               "tuic",
-		"server":             host,
-		"server_port":        port,
-		"uuid":               c["uuid"],
-		"password":           c["password"],
-		"congestion_control": c["congestion"],
-		"udp_relay_mode":     c["udp_relay_mode"],
+	if !validUUID(c["uuid"]) {
+		return nil, errors.New("tuic: uuid is not a UUID")
+	}
+	ob := map[string]any{
+		"type":        "tuic",
+		"server":      host,
+		"server_port": port,
+		"uuid":        c["uuid"],
+		"password":    c["password"],
 		"tls": map[string]any{
 			"enabled":     true,
 			"server_name": c["sni"],
 		},
-	}, true
+	}
+	// Unknown values fall back to sing-box's defaults (cubic / native).
+	switch cc := strings.ToLower(c["congestion"]); cc {
+	case "cubic", "new_reno", "bbr":
+		ob["congestion_control"] = cc
+	}
+	switch m := strings.ToLower(c["udp_relay_mode"]); m {
+	case "native", "quic":
+		ob["udp_relay_mode"] = m
+	}
+	return ob, nil
 }
 
-// transportFromConfig maps the "net"/"type" transport hint to a sing-box transport block.
-// Returns (transport, supported). supported=false means we should skip this endpoint
-// entirely — sing-box can't speak its transport (e.g. xhttp is Xray-only).
-func transportFromConfig(c map[string]string) (map[string]any, bool) {
+// validUUID accepts the canonical 8-4-4-4-12 form and bare 32-hex, which is
+// what sing-box's TUIC uuid parser needs.
+func validUUID(s string) bool {
+	if len(s) == 36 {
+		if s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
+			return false
+		}
+		s = strings.ReplaceAll(s, "-", "")
+	}
+	if len(s) != 32 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
+// transportFromConfig maps the "net"/"type" transport hint to a sing-box
+// transport block. errUnsupported means sing-box can't speak the transport
+// (e.g. xhttp is Xray-only); any other error is a path sing-box would refuse.
+func transportFromConfig(c map[string]string) (map[string]any, error) {
 	net := c["net"]
 	if net == "" {
 		net = c["type"]
 	}
 	switch net {
+	case "ws", "http", "h2", "httpupgrade":
+		if err := fieldcheck.URLPath(c["path"]); err != nil {
+			return nil, fmt.Errorf("%s transport: %w", net, err)
+		}
+	}
+	switch net {
 	case "", "tcp":
-		return nil, true
+		return nil, nil
 	case "ws":
 		t := map[string]any{
 			"type": "ws",
@@ -491,12 +582,12 @@ func transportFromConfig(c map[string]string) (map[string]any, bool) {
 		if c["host"] != "" {
 			t["headers"] = map[string]any{"Host": c["host"]}
 		}
-		return t, true
+		return t, nil
 	case "grpc":
 		return map[string]any{
 			"type":         "grpc",
 			"service_name": c["path"],
-		}, true
+		}, nil
 	case "http", "h2":
 		t := map[string]any{
 			"type": "http",
@@ -507,7 +598,7 @@ func transportFromConfig(c map[string]string) (map[string]any, bool) {
 		if c["path"] != "" {
 			t["path"] = c["path"]
 		}
-		return t, true
+		return t, nil
 	case "httpupgrade":
 		t := map[string]any{
 			"type": "httpupgrade",
@@ -518,28 +609,15 @@ func transportFromConfig(c map[string]string) (map[string]any, bool) {
 		if c["host"] != "" {
 			t["host"] = c["host"]
 		}
-		return t, true
+		return t, nil
 	default:
 		// xhttp, splithttp, raw, etc. — Xray-only or not yet supported.
-		return nil, false
+		return nil, errUnsupported
 	}
 }
 
+// normalizeFingerprint maps fp onto sing-box's uTLS set; empty, "random"
+// and anything unknown become "chrome".
 func normalizeFingerprint(fp string) string {
-	if fp == "" || fp == "random" {
-		return "chrome"
-	}
-	return fp
-}
-
-func splitHostPort(addr string) (string, int, error) {
-	host, p, err := net.SplitHostPort(addr)
-	if err != nil {
-		return "", 0, err
-	}
-	port, err := strconv.Atoi(p)
-	if err != nil {
-		return "", 0, fmt.Errorf("singbox: bad port %q: %w", p, err)
-	}
-	return host, port, nil
+	return fieldcheck.Fingerprint(fp)
 }

@@ -129,3 +129,6 @@ jobs:
 
       - name: trusttunnel sidecar smoke (pinned client accepts the generated config)
         run: bash tests/trusttunnel-sidecar-test.sh
+
+      - name: amneziawg sidecar smoke (lookups go over awg0, not Docker's resolver)
+        run: bash tests/amneziawg-sidecar-test.sh

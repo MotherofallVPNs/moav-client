@@ -262,16 +262,23 @@ func TestAddSourceToConfig_WiresBundle(t *testing.T) {
 		MasterDNSDomain:   "m.gamma.example",
 		MasterDNSKey:      "00ff",
 		MasterDNSMethod:   "5",
+		XrayConfigPaths:   []string{"data/gamma/xdns-config.json", "data/gamma/xdns-direct-config.json"},
 	}
-	if err := s.addSourceToConfig(res); err != nil {
+	enabled, err := s.addSourceToConfig(res)
+	if err != nil {
 		t.Fatal(err)
+	}
+	// masterdns was already on, so only the other two are reported.
+	if want := []string{"amneziawg", "trusttunnel"}; !reflect.DeepEqual(enabled, want) {
+		t.Errorf("enabled = %v, want %v", enabled, want)
 	}
 	cfg := mustLoadConfig(t, p)
 	srcs := cfg.Subscription.Sources
 	if len(srcs) != 3 {
 		t.Fatalf("sources = %+v", srcs)
 	}
-	if got, want := srcs[2], (config.SourceConfig{Name: "gamma", File: "data/gamma/subscription.txt", WireGuardFiles: []string{"data/gamma/wireguard.conf"}}); !reflect.DeepEqual(got, want) {
+	if got, want := srcs[2], (config.SourceConfig{Name: "gamma", File: "data/gamma/subscription.txt", WireGuardFiles: []string{"data/gamma/wireguard.conf"},
+		XrayConfigs: []string{"data/gamma/xdns-config.json", "data/gamma/xdns-direct-config.json"}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("new source = %+v, want %+v", got, want)
 	}
 	if got, want := cfg.Sidecars.MasterDNS.Config, map[string]string{"source": "gamma", "method": "5", "domain": "m.gamma.example", "key": "00ff"}; !reflect.DeepEqual(got, want) {
@@ -283,8 +290,11 @@ func TestAddSourceToConfig_WiresBundle(t *testing.T) {
 	if got, want := cfg.Sidecars.TrustTunnel.Config, map[string]string{"source": "gamma", "source_path": "data/gamma/trusttunnel.toml"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("trusttunnel config = %#v, want %#v", got, want)
 	}
-	if cfg.Sidecars.TrustTunnel.Enabled {
-		t.Error("a bundle import must not enable the sidecar")
+	if !cfg.Sidecars.TrustTunnel.Enabled || !cfg.Sidecars.AmneziaWG.Enabled {
+		t.Error("a sidecar the bundle supplies must be enabled")
+	}
+	if cfg.Sidecars.Psiphon.Enabled {
+		t.Error("a sidecar the bundle did not supply must stay off")
 	}
 	if got := cfg.Sidecars.AmneziaWG.Config["source_path"]; got != "data/gamma/moav-x-awg.conf" {
 		t.Errorf("amneziawg source_path = %q", got)

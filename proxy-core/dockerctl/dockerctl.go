@@ -9,10 +9,13 @@
 package dockerctl
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,6 +26,9 @@ import (
 
 // ErrSocketUnavailable means /var/run/docker.sock isn't mounted or readable.
 var ErrSocketUnavailable = errors.New("dockerctl: /var/run/docker.sock unavailable")
+
+// ErrNotRunning means the target container exists but isn't running.
+var ErrNotRunning = errors.New("dockerctl: container is not running")
 
 const socketPath = "/var/run/docker.sock"
 
@@ -133,6 +139,90 @@ func (c *Client) Restart(ctx context.Context, id string) error {
 		return nil
 	}
 	return fmt.Errorf("docker restart %s: %s", id, resp.Status)
+}
+
+// Exec runs cmd inside a running container and returns its exit code and
+// combined stdout+stderr. The context bounds the whole call.
+func (c *Client) Exec(ctx context.Context, id string, cmd []string) (int, []byte, error) {
+	if !Available() {
+		return 0, nil, ErrSocketUnavailable
+	}
+	// The default client's 8 s timeout would cut off a long-running command.
+	hc := &http.Client{Transport: c.http.Transport}
+
+	body, _ := json.Marshal(map[string]any{"AttachStdout": true, "AttachStderr": true, "Cmd": cmd})
+	req, _ := http.NewRequestWithContext(ctx, "POST", "http://docker/containers/"+id+"/exec", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := hc.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	var created struct {
+		ID string `json:"Id"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&created)
+	resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusConflict:
+		return 0, nil, ErrNotRunning
+	case resp.StatusCode != http.StatusCreated:
+		return 0, nil, fmt.Errorf("docker exec create %s: %s", id, resp.Status)
+	case err != nil:
+		return 0, nil, err
+	}
+
+	body, _ = json.Marshal(map[string]any{"Detach": false, "Tty": false})
+	req, _ = http.NewRequestWithContext(ctx, "POST", "http://docker/exec/"+created.ID+"/start", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = hc.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	out, err := demux(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, nil, fmt.Errorf("docker exec start %s: %s", id, resp.Status)
+	}
+	if err != nil {
+		return 0, out, err
+	}
+
+	req, _ = http.NewRequestWithContext(ctx, "GET", "http://docker/exec/"+created.ID+"/json", nil)
+	resp, err = hc.Do(req)
+	if err != nil {
+		return 0, out, err
+	}
+	defer resp.Body.Close()
+	var inspect struct {
+		ExitCode int  `json:"ExitCode"`
+		Running  bool `json:"Running"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&inspect); err != nil {
+		return 0, out, err
+	}
+	if inspect.Running {
+		return 0, out, fmt.Errorf("docker exec %s: still running", id)
+	}
+	return inspect.ExitCode, out, nil
+}
+
+// demux flattens Docker's multiplexed attach stream (8-byte frame headers:
+// stream type, 3 zero bytes, big-endian payload length) into one buffer.
+func demux(r io.Reader) ([]byte, error) {
+	var out bytes.Buffer
+	var hdr [8]byte
+	for {
+		if _, err := io.ReadFull(r, hdr[:]); err != nil {
+			if errors.Is(err, io.EOF) {
+				return out.Bytes(), nil
+			}
+			return out.Bytes(), err
+		}
+		n := int64(binary.BigEndian.Uint32(hdr[4:]))
+		if _, err := io.CopyN(&out, r, n); err != nil {
+			return out.Bytes(), err
+		}
+	}
 }
 
 // SidecarDockerService maps a SidecarManager "sidecar_kind" to its

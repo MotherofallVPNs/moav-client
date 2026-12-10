@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -49,6 +49,36 @@ func endpointEligibleForSNISpoof(ep subscription.Endpoint) bool {
 		return ep.Config["security"] == "tls"
 	}
 	return false
+}
+
+// loadXrayConfig reads one bundle Xray client config. resolvers, when set,
+// replaces the resolver-mode file's resolvers; the direct file's resolver is
+// the server itself, so it is left alone.
+func loadXrayConfig(path string, resolvers []string) (subscription.Endpoint, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return subscription.Endpoint{}, err
+	}
+	base := strings.ToLower(filepath.Base(path))
+	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	switch base {
+	case "xdns-config.json":
+		name = "XDNS (resolver)"
+	case "xdns-direct-config.json":
+		name = "XDNS (direct)"
+	}
+	ep, err := subscription.ParseXrayClientConfig(raw, name, "xdns://"+path)
+	if err != nil {
+		return ep, fmt.Errorf("%s: %w", path, err)
+	}
+	if len(resolvers) > 0 && base != "xdns-direct-config.json" {
+		ob, err := subscription.SetXDNSResolvers(ep.Config["xray_outbound"], resolvers)
+		if err != nil {
+			return ep, fmt.Errorf("%s: xdns_resolvers: %w", path, err)
+		}
+		ep.Config["xray_outbound"] = ob
+	}
+	return ep, nil
 }
 
 func main() {
@@ -206,6 +236,16 @@ func main() {
 			log.Printf("subscription[%s]: loaded %s endpoint %q from %s", src.Name, ep.Protocol, ep.Name, wgPath)
 			addEndpoints([]subscription.Endpoint{ep}, src.Name)
 		}
+
+		for _, xPath := range src.XrayConfigs {
+			ep, err := loadXrayConfig(xPath, cfg.Xray.XDNSResolvers)
+			if err != nil {
+				log.Printf("subscription[%s]: %v", src.Name, err)
+				continue
+			}
+			log.Printf("subscription[%s]: loaded %q from %s", src.Name, ep.Name, xPath)
+			addEndpoints([]subscription.Endpoint{ep}, src.Name)
+		}
 	}
 
 	// Add sidecar endpoints + write per-sidecar config files.
@@ -293,8 +333,9 @@ func main() {
 			if outPath == "" {
 				outPath = "data/singbox.json"
 			}
-			changed, werr := writeConfigIfChanged(outPath, jsonBytes)
+			changed, werr := commitConfig(outPath, jsonBytes, "singbox", singboxCore.check)
 			if werr != nil {
+				// Endpoints stay unpinned and sing-box keeps its last good config.
 				log.Printf("singbox: %v", werr)
 			} else {
 				log.Printf("singbox: wrote %d-endpoint config to %s (dial via %s, changed=%v)", len(endpoints), outPath, cfg.Singbox.DialHost, changed)
@@ -327,7 +368,7 @@ func main() {
 			if outPath == "" {
 				outPath = "data/xray.json"
 			}
-			changed, werr := writeConfigIfChanged(outPath, jsonBytes)
+			changed, werr := commitConfig(outPath, jsonBytes, "xray", xrayCore.check)
 			if werr != nil {
 				log.Printf("xray: %v", werr)
 			} else {
@@ -524,26 +565,6 @@ func envPort(envFile map[string]string, key string, fallback int) int {
 		}
 	}
 	return p
-}
-
-// writeConfigIfChanged atomically writes content to path via .tmp + rename.
-// Returns (changed, err) where `changed` is true iff the new bytes differ
-// from what was already on disk — callers use this to decide whether to
-// kick a downstream container (sing-box / xray) into restart so it reloads.
-func writeConfigIfChanged(path string, content []byte) (bool, error) {
-	newHash := sha256.Sum256(content)
-	var oldHash [32]byte
-	if old, err := os.ReadFile(path); err == nil {
-		oldHash = sha256.Sum256(old)
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, content, 0o644); err != nil {
-		return false, err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return false, err
-	}
-	return oldHash != newHash, nil
 }
 
 // maybeRestartContainer issues a docker restart against the named

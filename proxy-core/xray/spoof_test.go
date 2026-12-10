@@ -51,8 +51,8 @@ func TestApplySpoof_SkipsReality(t *testing.T) {
 			"net":       "xhttp",
 			"security":  "reality",
 			"sni":       "miui.example.com",
-			"pbk":       "x",
-			"sid":       "y",
+			"pbk":       testPBK,
+			"sid":       "ab",
 			"spoof_via": "sni-spoof:13000",
 		},
 	}

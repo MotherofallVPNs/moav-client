@@ -14,8 +14,30 @@ docker-compose `--profile`, so only chosen images are built.
 | TrustTunnel | 5600 | bundle's `trusttunnel.toml` |
 | Tor | 9150 | nothing |
 
-Bundle import (Configs tab) auto-wires the config paths for MasterDNS,
-AmneziaWG and TrustTunnel; you just flip the sidecar on.
+Bundle import (Configs tab, `POST /api/bundles`) wires the config for
+MasterDNS, AmneziaWG and TrustTunnel and sets `enabled: true` on each one the
+bundle supplies, including one you had switched off; other sidecars are left
+as they are. The response lists the sidecars it switched on in
+`sidecars_enabled`, starts each one's container, and reports in
+`sidecars_missing` any whose image was never built (`moav-client sidecar add
+<kind>`). Members the client cannot use yet stay extracted under
+`data/<name>/` and are reported in `result.skipped` (`{file, reason}`); today
+that is `*-wgws.conf` (WG-over-wstunnel, no client transport yet). Reload to
+apply.
+
+## AmneziaWG
+
+microsocks resolves SOCKS5 hostnames inside the container, so the entrypoint
+points `/etc/resolv.conf` at the conf's `DNS =` servers (default `1.1.1.1`,
+also added when the conf lists only IPv6 servers, since awg0 has no IPv6
+route), reached over awg0. Docker's `127.0.0.11` would forward from the host's
+network namespace and send the lookup outside the tunnel; verified with tcpdump
+against a live AWG server, and `tests/amneziawg-sidecar-test.sh` guards it.
+
+**Linux only.** On macOS Docker Desktop the WireGuard handshake completes but
+no traffic flows through awg0, so the endpoint never probes `ok`. This is a
+Docker Desktop limitation, not a client or server bug: run the AmneziaWG
+sidecar on a Linux host or a Linux VM.
 
 ## TrustTunnel
 
@@ -35,9 +57,10 @@ client accepts the generated config and serves SOCKS5 on `:5600`.
 
 ## Tor
 
-`peterdavehello/tor-socks-proxy`, SOCKS5 on `:9150`, no credentials. The
-container's healthcheck is overridden with a port-open check (the image's
-default fetches a Facebook `.onion`, which is slow/blocked on many networks).
+`peterdavehello/tor-socks-proxy` (linux/amd64 only; arm64 hosts need amd64
+emulation), SOCKS5 on `:9150`, no credentials. The container's healthcheck is
+overridden with a port-open check (the image's default fetches a Facebook
+`.onion`, which is slow/blocked on many networks).
 
 ## Psiphon
 
