@@ -147,7 +147,7 @@ The classic V2Ray subscription still works. Point `subscription.url` at an `http
 
 ### 3. Drop a server `.zip` (multiple servers)
 
-To run several MoaV servers side by side, use the dashboard's **Configs** tab (or `POST /api/bundles`): drop a server's exported `.zip` and it extracts under `data/<name>/` and appends a `subscription.sources` entry. List, remove, and reload sources from the same tab, no hand-editing.
+To run several MoaV servers side by side, use the dashboard's **Configs** tab (or `POST /api/bundles`): drop a server's exported `.zip` and it extracts under `data/<name>/` and adds a `subscription.sources` entry, enabling the sidecars the bundle carries a config for ([docs/SIDECARS.md](docs/SIDECARS.md)). List, remove, and reload sources from the same tab, no hand-editing.
 
 > Most people never touch `config.yaml` directly. Importing a bundle and toggling endpoints in the dashboard writes it for you.
 
