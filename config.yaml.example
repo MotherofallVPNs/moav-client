@@ -17,6 +17,7 @@ subscription:
   url: ""
   file: ""
   wireguard_files: []   # wg-quick / AmneziaWG .conf paths, one endpoint each
+  # xray_configs: []    # full Xray client configs (a bundle's xdns-*.json), one endpoint each
 
 load_balancing:
   strategy: latency     # latency | priority | weighted
@@ -65,7 +66,8 @@ singbox:
   base_port: 10800
   output_path: data/singbox.json
 
-# Xray handles transports sing-box can't (xhttp / splithttp / XDNS) plus MTProxy.
+# Xray handles transports sing-box can't (xhttp / splithttp / XDNS). MTProxy
+# endpoints are skipped: Xray has no mtproto outbound.
 # Harmless when no such endpoints exist.
 xray:
   enabled: true

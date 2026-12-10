@@ -26,9 +26,9 @@ type Result struct {
 	SubscriptionPath  string    `json:"subscription_path"` // first subscription.txt found, if any
 	WireGuardConfPath string    `json:"wireguard_conf"`    // wireguard.conf path
 	AmneziaWGConfPath string    `json:"amneziawg_conf"`    // amneziawg.conf path
-	MasterDNSDomain   string    `json:"masterdns_domain"`  // parsed from masterdns-instructions.txt
-	MasterDNSKey      string    `json:"masterdns_key"`     // parsed from masterdns-instructions.txt
-	MasterDNSMethod   string    `json:"masterdns_method"`  // parsed from masterdns-instructions.txt
+	MasterDNSDomain   string    `json:"masterdns_domain"`  // from masterdns-client_config.toml or -instructions.txt
+	MasterDNSKey      string    `json:"masterdns_key"`     // from masterdns-client_config.toml or -instructions.txt
+	MasterDNSMethod   string    `json:"masterdns_method"`  // from masterdns-client_config.toml or -instructions.txt
 	TrustTunnelPath   string    `json:"trusttunnel_path"`  // trusttunnel.toml path
 	XrayConfigPaths   []string  `json:"xray_configs"`      // xdns-config.json / xdns-direct-config.json
 	Skipped           []Skipped `json:"skipped"`           // extracted but not wired into config

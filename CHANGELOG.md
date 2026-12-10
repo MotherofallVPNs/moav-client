@@ -14,7 +14,8 @@ All notable changes to moav-client are documented here. Format loosely follows
   host-inherited resolvers from the host's network namespace, so every
   lookup left over the host's default route in clear while the connection
   itself used awg0. The entrypoint now writes the conf's `DNS =` servers
-  (default `1.1.1.1`) to `/etc/resolv.conf`, so lookups go over awg0.
+  (default `1.1.1.1`, also added when the conf lists only IPv6 servers) to
+  `/etc/resolv.conf`, so lookups go over awg0.
   `tests/amneziawg-sidecar-test.sh` gates it in CI.
 - **One bad endpoint no longer takes down every sing-box or Xray exit**
   ([#60](https://github.com/MotherofallVPNs/moav-client/issues/60)). Both
@@ -28,7 +29,7 @@ All notable changes to moav-client are documented here. Format loosely follows
   and the previous one stays live. MTProxy endpoints are now skipped: Xray has
   no `mtproto` outbound, and emitting one stopped Xray for every xhttp endpoint.
 - **Bundle import enables the sidecars it configures.** MasterDNS, AmneziaWG and
-  TrustTunnel configs from an imported bundle were written with `enabled: false`,
+  TrustTunnel configs from an imported bundle were wired in but left disabled,
   so their endpoints never appeared until toggled by hand. Import now enables
   each sidecar the bundle supplies, starts its container, and lists them in
   `sidecars_enabled` (`sidecars_missing` names any whose image was never built);

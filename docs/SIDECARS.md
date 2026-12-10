@@ -28,10 +28,16 @@ apply.
 ## AmneziaWG
 
 microsocks resolves SOCKS5 hostnames inside the container, so the entrypoint
-points `/etc/resolv.conf` at the conf's `DNS =` servers (default `1.1.1.1`),
-reached over awg0. Docker's `127.0.0.11` would forward from the host's network
-namespace and send the lookup outside the tunnel; verified with tcpdump against
-a live AWG server, and `tests/amneziawg-sidecar-test.sh` guards it.
+points `/etc/resolv.conf` at the conf's `DNS =` servers (default `1.1.1.1`,
+also added when the conf lists only IPv6 servers, since awg0 has no IPv6
+route), reached over awg0. Docker's `127.0.0.11` would forward from the host's
+network namespace and send the lookup outside the tunnel; verified with tcpdump
+against a live AWG server, and `tests/amneziawg-sidecar-test.sh` guards it.
+
+**Linux only.** On macOS Docker Desktop the WireGuard handshake completes but
+no traffic flows through awg0, so the endpoint never probes `ok`. This is a
+Docker Desktop limitation, not a client or server bug: run the AmneziaWG
+sidecar on a Linux host or a Linux VM.
 
 ## TrustTunnel
 
@@ -51,9 +57,10 @@ client accepts the generated config and serves SOCKS5 on `:5600`.
 
 ## Tor
 
-`peterdavehello/tor-socks-proxy`, SOCKS5 on `:9150`, no credentials. The
-container's healthcheck is overridden with a port-open check (the image's
-default fetches a Facebook `.onion`, which is slow/blocked on many networks).
+`peterdavehello/tor-socks-proxy` (linux/amd64 only; arm64 hosts need amd64
+emulation), SOCKS5 on `:9150`, no credentials. The container's healthcheck is
+overridden with a port-open check (the image's default fetches a Facebook
+`.onion`, which is slow/blocked on many networks).
 
 ## Psiphon
 
