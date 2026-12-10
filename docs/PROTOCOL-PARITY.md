@@ -42,7 +42,7 @@ local SOCKS5 the balancer dials:
 | dnstt | ❌ | — | **GAP (bigger than it looks): the `dns-tunnels` sidecar Dockerfile is a mislabeled *MasterDNS* copy** (runs the `masterdns` binary, header comment and all), not a dnstt client. Needs a real dnstt-client sidecar container + a `writeDNSTT` config generator — feature work, not a configgen one-liner |
 | Slipstream | — | — | **Removed** the dead stub in this PR (it had no compose service and dialed a nonexistent `slipstream:5302`). Re-add as a real sidecar if demand warrants |
 | wstunnel (WG-over-wss) | ❌ | — | **GAP: no client path anywhere** |
-| XDNS (Xray mKCP over DNS) | ✅ | xray, bundle `xdns-config.json` / `xdns-direct-config.json` passed through | DNS-tunnel speed: ~60 kbit/s direct, ~24 kbit/s via public resolvers (measured 2026-12-10); `xray.xdns_resolvers` swaps the resolvers |
+| XDNS (Xray mKCP over DNS) | ✅ | xray, bundle `xdns-config.json` / `xdns-direct-config.json` passed through | **Imported disabled**: enable it when only DNS gets out. ~60 kbit/s direct, ~24 kbit/s via public resolvers (measured 2026-12-10), so the latency strategy must not be allowed to pick it unasked; `xray.xdns_resolvers` swaps the resolvers |
 | GooseRelay | ❌ | — | **GAP: no client path anywhere** |
 | Snowflake | ❌ | — | **GAP: no PT wiring** — a Tor sidecar exists (`:9150`) but no Snowflake pluggable-transport plumbing |
 

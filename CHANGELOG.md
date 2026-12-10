@@ -6,7 +6,7 @@ All notable changes to moav-client are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
-- **XDNS endpoints from the bundle**: `xdns-config.json` / `xdns-direct-config.json` are imported and run on the Xray core unmodified (`xray.xdns_resolvers` overrides the public resolvers).
+- **XDNS endpoints from the bundle**: `xdns-config.json` / `xdns-direct-config.json` are imported and run on the Xray core unmodified (`xray.xdns_resolvers` overrides the public resolvers). They arrive **disabled** — a DNS tunnel runs at ~24-60 kbit/s, and the prober times the local SOCKS accept rather than the tunnel, so the latency strategy would otherwise prefer them. Enable them when only DNS gets out.
 
 ### Fixed
 - **One bad endpoint no longer takes down every sing-box or Xray exit**

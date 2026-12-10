@@ -61,7 +61,12 @@ func ParseXrayClientConfig(raw []byte, name, rawURI string) (Endpoint, error) {
 				"xray_outbound": string(ob),
 				"probe_timeout": XDNSProbeTimeout.String(),
 			},
-			Enabled:   true,
+			// Off until the user asks for it. The prober times the local SOCKS
+			// accept, not the tunnel, so XDNS reports ~1 ms and the default
+			// latency strategy would route everything through a ~24-60 kbit/s
+			// DNS tunnel. Disabled endpoints are also not probed, which keeps a
+			// dead XDNS path from stretching every probe pass.
+			Enabled:   false,
 			LatencyMs: -1,
 			Status:    "unknown",
 		}, nil

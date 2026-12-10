@@ -17,7 +17,7 @@ func TestParseXrayClientConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ep.Protocol != "vless" || ep.Address != "8.8.8.8:53" || ep.ID != "vless:8.8.8.8:53" ||
-		ep.Name != "XDNS (resolver)" || ep.RawURI != "xdns://data/b/xdns-config.json" || !ep.Enabled {
+		ep.Name != "XDNS (resolver)" || ep.RawURI != "xdns://data/b/xdns-config.json" || ep.Enabled {
 		t.Fatalf("endpoint = %+v", ep)
 	}
 	if ep.Config["net"] != "kcp" || ep.Config["probe_timeout"] != "30s" {

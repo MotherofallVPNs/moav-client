@@ -77,6 +77,8 @@ xray:
   # resolver-mode XDNS endpoint; those are often blocked during a shutdown
   # while domestic resolvers still answer. The direct XDNS endpoint is unaffected.
   # xdns_resolvers: ["<resolver-ip>:53", "<resolver-ip>:53"]
+  # Imported XDNS endpoints start disabled (a DNS tunnel is ~24-60 kbit/s);
+  # turn one on from the dashboard when only DNS gets out.
 
 # Optional SNI-spoofing sidecar. Off by default; enable + set default_fake_sni
 # to route TLS endpoints through a decoy ClientHello.
