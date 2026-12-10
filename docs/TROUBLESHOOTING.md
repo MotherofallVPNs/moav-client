@@ -70,8 +70,6 @@ through a chosen endpoint). Start there.
   (`source_path`). Importing a bundle wires these automatically; check the
   `sidecars.<kind>.config` block in `config.yaml`.
 - Psiphon tunnels out of the box; Tor may take a minute to bootstrap a circuit.
-- AmneziaWG on macOS Docker Desktop: the handshake completes but no traffic
-  flows. It needs a Linux host ([SIDECARS.md](SIDECARS.md#amneziawg)).
 - See [SIDECARS.md](SIDECARS.md).
 
 ### Tor shows `unhealthy`
