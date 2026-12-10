@@ -168,7 +168,7 @@ The parser accepts MoaV's [`moav://` bundle format](#import-your-config) and the
 | VLESS + XHTTP + Reality | xray outbound | xhttp is Xray-only; the xray sidecar handles it on 11800+ |
 | XDNS (VLESS + mKCP over DNS) | xray outbound | bundle's `xdns-*.json` outbound passed through; imported disabled, see [below](#xdns-dns-only-fallback) |
 | WireGuard | sing-box `endpoints[]` | parsed from `wireguard.conf` |
-| AmneziaWG | `amneziawg` sidecar | userspace `amneziawg-go` + `awg setconf` + microsocks on awg0 default route; Linux hosts only ([why](docs/SIDECARS.md#amneziawg)) |
+| AmneziaWG | `amneziawg` sidecar | userspace `amneziawg-go` + `awg setconf` + microsocks on awg0 default route; needs `/dev/net/tun` + `NET_ADMIN` ([details](docs/SIDECARS.md#amneziawg)) |
 | TrustTunnel | `trusttunnel` sidecar | upstream prebuilt client (HTTP/2 + HTTP/3), run in SOCKS5 mode |
 | MasterDNS | `masterdns` sidecar | upstream binary from `masterking32/MasterDnsVPN` releases |
 | Psiphon | `psiphon` sidecar | builds `Psiphon-Labs/psiphon-tunnel-core` from source; tunnels out of the box with its embedded config |

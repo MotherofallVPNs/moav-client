@@ -5,6 +5,12 @@ All notable changes to moav-client are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- **Docs: the AmneziaWG sidecar does work on macOS Docker Desktop.** v1.5.1 said
+  it needed Linux. `amneziawg-go` is userspace and only needs `/dev/net/tun` and
+  `NET_ADMIN`; retested on Docker Desktop 4.99.0 (engine 29.9.3) with awg0 up,
+  the default route on awg0 and traffic exiting at the server's address.
+
 ## [1.5.1] — 2026-12-10
 
 Robustness and privacy release on top of 1.5.0. A malformed field in one subscription entry no longer stops a whole protocol core, the AmneziaWG sidecar no longer resolves names outside its tunnel, bundle import finishes the job it started, and the bundle's XDNS configs are usable.

@@ -34,10 +34,10 @@ route), reached over awg0. Docker's `127.0.0.11` would forward from the host's
 network namespace and send the lookup outside the tunnel; verified with tcpdump
 against a live AWG server, and `tests/amneziawg-sidecar-test.sh` guards it.
 
-**Linux only.** On macOS Docker Desktop the WireGuard handshake completes but
-no traffic flows through awg0, so the endpoint never probes `ok`. This is a
-Docker Desktop limitation, not a client or server bug: run the AmneziaWG
-sidecar on a Linux host or a Linux VM.
+**macOS Docker Desktop works.** `amneziawg-go` is userspace, so it needs only
+`/dev/net/tun` and `NET_ADMIN`, both of which the compose entry requests.
+Verified on Docker Desktop 4.99.0 (engine 29.9.3), macOS 26: awg0 up, default
+route on awg0, and traffic through `:5500` exiting at the server's address.
 
 ## TrustTunnel
 

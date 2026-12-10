@@ -36,7 +36,7 @@ local SOCKS5 the balancer dials:
 | CDN (VLESS+WS via Cloudflare) | ✅ | sing-box `ws` transport | full |
 | WireGuard | ✅ | sing-box `endpoints[]` wireguard | full |
 | telemt (Telegram MTProxy) | ❌ | — | parses tg:// / mtproxy:// / t.me/proxy, but neither core has an mtproto outbound (Xray 26.11.9: `unknown config id: mtproto`), so the endpoint is skipped with a log line ([#60](https://github.com/MotherofallVPNs/moav-client/issues/60)) |
-| AmneziaWG | ✅ | sidecar `:5500` | needs the user's `awg0.conf` (from bundle); sing-box can't dial AWG. Linux hosts only ([SIDECARS.md](SIDECARS.md#amneziawg)) |
+| AmneziaWG | ✅ | sidecar `:5500` | needs the user's `awg0.conf` (from bundle); sing-box can't dial AWG. Userspace `amneziawg-go`, so macOS Docker Desktop works too ([SIDECARS.md](SIDECARS.md#amneziawg)) |
 | MasterDNS | ✅ | sidecar `:5300` | bundle `masterdns-client_config.toml` (or v1 `masterdns-instructions.txt`) → `writeMasterDNS` |
 | TrustTunnel | ✅ | sidecar `:5600` | bundle `trusttunnel.toml` → `writeTrustTunnel` |
 | dnstt | ❌ | — | No dnstt client. `sidecars/dns-tunnels/Dockerfile` is the MasterDNS image, built by both the `masterdns` and `dns-tunnels` compose services; `dns-tunnels` has no config volume, so it waits forever for a `client_config.toml`, and nothing listens on the `dns-tunnels:5301` that `sidecars/manager.go` points at. Needs a dnstt-client image and a config generator |
