@@ -50,6 +50,9 @@ abcdef0123456789
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(res.Skipped) != 0 {
+		t.Errorf("nothing unsupported in this bundle, skipped = %+v", res.Skipped)
+	}
 	// Name should be derived from the top-level dir inside the archive.
 	if res.Name != "my-server" {
 		t.Errorf("want name 'my-server', got %q", res.Name)
@@ -120,6 +123,12 @@ PROTOCOL_TYPE = udp
 	// -wgws.conf (WG-over-wstunnel) must NOT be misfiled as the plain WG conf.
 	if strings.HasSuffix(res.WireGuardConfPath, "wgws.conf") {
 		t.Errorf("wgws.conf wrongly taken as the primary wireguard conf: %q", res.WireGuardConfPath)
+	}
+	if len(res.Skipped) != 1 || res.Skipped[0].File != "moav-yorks-wgws.conf" || res.Skipped[0].Reason == "" {
+		t.Errorf("wgws.conf must be reported as skipped with a reason, got %+v", res.Skipped)
+	}
+	if _, err := os.Stat(filepath.Join(base, "user-moav-configs", "moav-yorks-wgws.conf")); err != nil {
+		t.Errorf("skipped wgws.conf must stay on disk: %v", err)
 	}
 	if res.MasterDNSDomain != "m.example.com" || res.MasterDNSKey != "abcdef0123456789" || res.MasterDNSMethod != "5" {
 		t.Errorf("masterdns toml parse: got domain=%q key=%q method=%q",

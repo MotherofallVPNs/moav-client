@@ -92,7 +92,9 @@ interface UploadResult {
     masterdns_domain?: string;
     masterdns_key?: string;
     trusttunnel_path?: string;
+    skipped?: { file: string; reason: string }[];
   };
+  sidecars_enabled?: string[];
   note?: string;
   warning?: string;
 }
@@ -433,6 +435,17 @@ export default function Sources({ refreshTick }: Props) {
           <span style={{ color: theme.yellow }}>
             run reload to load its endpoints.
           </span>
+          {!!lastUpload.sidecars_enabled?.length && (
+            <div>
+              sidecars enabled:{" "}
+              <span style={{ color: theme.green }}>{lastUpload.sidecars_enabled.join(", ")}</span>
+            </div>
+          )}
+          {lastUpload.result.skipped?.map((sk) => (
+            <div key={sk.file} style={{ color: theme.yellow }}>
+              skipped {sk.file}: {sk.reason}
+            </div>
+          ))}
         </div>
       )}
 

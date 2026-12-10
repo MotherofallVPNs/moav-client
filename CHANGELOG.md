@@ -6,6 +6,14 @@ All notable changes to moav-client are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- **Bundle import enables the sidecars it configures.** MasterDNS, AmneziaWG and
+  TrustTunnel configs from an imported bundle were written with `enabled: false`,
+  so their endpoints never appeared until toggled by hand. Import now enables
+  each sidecar the bundle supplies and lists them in `sidecars_enabled`;
+  re-importing the same bundle leaves `config.yaml` unchanged.
+- **Bundle import reports the `-wgws.conf` it skips.** The WG-over-wstunnel conf
+  was dropped silently; it now stays on disk and appears in the import result's
+  `skipped` list with a reason, and in the log.
 - **`/api/stats` no longer races with live traffic.** `Stats.Snapshot` copied
   each endpoint's counters with a plain struct copy while the tunnels updated
   them with `sync/atomic`, a data race the detector caught intermittently in CI

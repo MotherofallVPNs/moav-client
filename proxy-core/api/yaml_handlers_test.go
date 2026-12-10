@@ -263,8 +263,13 @@ func TestAddSourceToConfig_WiresBundle(t *testing.T) {
 		MasterDNSKey:      "00ff",
 		MasterDNSMethod:   "5",
 	}
-	if err := s.addSourceToConfig(res); err != nil {
+	enabled, err := s.addSourceToConfig(res)
+	if err != nil {
 		t.Fatal(err)
+	}
+	// masterdns was already on, so only the other two are reported.
+	if want := []string{"amneziawg", "trusttunnel"}; !reflect.DeepEqual(enabled, want) {
+		t.Errorf("enabled = %v, want %v", enabled, want)
 	}
 	cfg := mustLoadConfig(t, p)
 	srcs := cfg.Subscription.Sources
@@ -283,8 +288,11 @@ func TestAddSourceToConfig_WiresBundle(t *testing.T) {
 	if got, want := cfg.Sidecars.TrustTunnel.Config, map[string]string{"source": "gamma", "source_path": "data/gamma/trusttunnel.toml"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("trusttunnel config = %#v, want %#v", got, want)
 	}
-	if cfg.Sidecars.TrustTunnel.Enabled {
-		t.Error("a bundle import must not enable the sidecar")
+	if !cfg.Sidecars.TrustTunnel.Enabled || !cfg.Sidecars.AmneziaWG.Enabled {
+		t.Error("a sidecar the bundle supplies must be enabled")
+	}
+	if cfg.Sidecars.Psiphon.Enabled {
+		t.Error("a sidecar the bundle did not supply must stay off")
 	}
 	if got := cfg.Sidecars.AmneziaWG.Config["source_path"]; got != "data/gamma/moav-x-awg.conf" {
 		t.Errorf("amneziawg source_path = %q", got)
