@@ -84,6 +84,14 @@ ns=$(nameservers "$c2")
   || bad "no DNS in conf: got '$ns', want '1.1.1.1'"
 all_via_awg0 "$c2" && ok "fallback nameserver routes via awg0" || bad "fallback nameserver routes outside awg0"
 
+# awg0 has no IPv6 route, so a v6-only DNS list must still leave something resolvable.
+conf "$TMP/dns6" "DNS = 2606:4700:4700::1111"
+c3=$(up dns6 "$TMP/dns6"); NAMES+=("$c3")
+ns=$(nameservers "$c3")
+case " $ns " in *" 1.1.1.1 "*) ok "v6-only DNS: a routable v4 nameserver is added ($ns)" ;;
+  *) bad "v6-only DNS: got '$ns', want a v4 nameserver too" ;;
+esac
+
 echo ""
 if [ "$fail" -gt 0 ]; then
   echo "--- sidecar log ---"; docker logs "$c" 2>&1 | grep '^\[amneziawg\]' | tail -10

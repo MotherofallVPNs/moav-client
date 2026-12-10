@@ -56,10 +56,15 @@ ip route replace default dev awg0 || true
 # so microsocks lookups would bypass awg0; query the conf's DNS over the tunnel.
 DNS=$(awk -F'=' '/^[[:space:]]*DNS[[:space:]]*=/{print $2}' "$CONF" | tr ',' ' ' | head -1)
 SEARCH=""
+V4=0
 {
     for s in ${DNS:-1.1.1.1}; do
-        if [[ $s =~ ^[0-9.]+$ || $s == *:* ]]; then echo "nameserver $s"; else SEARCH="$SEARCH $s"; fi
+        if [[ $s =~ ^[0-9.]+$ ]]; then echo "nameserver $s"; V4=1
+        elif [[ $s == *:* ]]; then echo "nameserver $s"
+        else SEARCH="$SEARCH $s"; fi
     done
+    # awg0 carries no IPv6 route, so a v6-only DNS list would resolve nothing.
+    [ "$V4" = 1 ] || echo "nameserver 1.1.1.1"
     if [ -n "$SEARCH" ]; then echo "search$SEARCH"; fi
 } > /etc/resolv.conf
 
