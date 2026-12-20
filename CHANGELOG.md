@@ -5,6 +5,10 @@ All notable changes to moav-client are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [1.6.0-rc.1] — 2026-12-20
+
+First release candidate for 1.6.0. The headline is the Lantern sidecar: the bundle's `lantern.json` is now imported and run on the upstream lantern-box client, so the server's Samizdat / Reflex / Hysteria2X legs — which stock sing-box cannot speak — work on the desktop docker-compose client. Linux amd64/arm64 containers only (Docker Desktop on macOS included); mobile stays Shadowsocks-2022-only via a stock sing-box app, so the mobile half of #59 remains open. A pre-release: for testers, not the stable channel.
+
 ### Added
 - **Lantern sidecar** ([#59](https://github.com/MotherofallVPNs/moav-client/issues/59)):
   the bundle's `lantern.json` is now imported instead of ignored. A new

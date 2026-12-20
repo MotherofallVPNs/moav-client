@@ -31,7 +31,7 @@ echo "version drift gate"
 
 # --- MOAV_VERSION: VERSION file is the source --------------------------------
 VER=$(cat VERSION)
-CLI=$(grep -oE 'Version = "[0-9][0-9.]*"' proxy-core/cmd/cli.go | grep -oE '[0-9][0-9.]*')
+CLI=$(grep -oE 'Version = "[0-9][^"]*"' proxy-core/cmd/cli.go | sed -E 's/.*"([^"]*)".*/\1/')
 DKR=$(dockerfile_arg MOAV_VERSION proxy-core/Dockerfile)
 CMP=$(compose_def MOAV_VERSION)
 same "MOAV_VERSION (VERSION/cli.go/Dockerfile/compose)" "$VER" "$CLI" "$DKR" "$CMP"
