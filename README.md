@@ -4,7 +4,7 @@
 
 **One local proxy in front of every protocol your MoaV server speaks.**
 
-[![Go](https://img.shields.io/badge/Go-1.27-06b6d4.svg?logo=go&logoColor=white)](https://go.dev) [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/MotherofallVPNs/moav-client?label=release&color=16a34a&logo=github&logoColor=white)](https://github.com/MotherofallVPNs/moav-client/releases/latest)
+[![Go](https://img.shields.io/badge/Go-1.27-06b6d4.svg?logo=go&logoColor=white)](https://go.dev) [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/MotherofallVPNs/moav-client?label=release&color=16a34a&logo=github&logoColor=white)](https://github.com/MotherofallVPNs/moav-client/releases/latest) [![RC](https://img.shields.io/github/v/release/MotherofallVPNs/moav-client?include_prereleases&label=rc&color=f59e0b&logo=github&logoColor=white)](https://github.com/MotherofallVPNs/moav-client/releases)
 
 [![MoaV server](https://img.shields.io/badge/server-MoaV-ef4444.svg?logo=github&logoColor=white)](https://github.com/MotherofallVPNs/MoaV) [![MoaV Deploy](https://img.shields.io/badge/app-MoaV--Deploy-7c3aed.svg?logo=github&logoColor=white)](https://github.com/MotherofallVPNs/moav-deploy-app) [![Protocols](https://img.shields.io/badge/protocols-13%2B-8b5cf6.svg)](#supported-protocols) [![Telegram](https://img.shields.io/badge/Telegram-motherofallvpns-2CA5E0.svg?logo=telegram)](https://t.me/motherofallvpns) [![X](https://img.shields.io/badge/X-@motherofallvpns-000000.svg?logo=x)](https://x.com/motherofallvpns)
 
@@ -27,7 +27,7 @@ of an outage, is exactly the wrong moment to be editing config.
 
 moav-client takes the whole bundle and does that for you. It delegates the real protocol
 cryptography to sing-box plus a stack of optional sidecars (MasterDNS, AmneziaWG, Psiphon,
-TrustTunnel, Tor), latency-probes every endpoint end-to-end through its own tunnel, load-
+TrustTunnel, Lantern, Tor), latency-probes every endpoint end-to-end through its own tunnel, load-
 balances across the healthy set, and exposes a single local SOCKS5 / HTTP CONNECT proxy.
 Point your browser or system at that one address; it routes through whichever server
 endpoint is fastest and alive right now. A React dashboard styled to match the MoaV admin
@@ -109,6 +109,7 @@ Measured on-disk image size (amd64). Core always runs; sidecars are opt-in via
 | AmneziaWG | ~149 MB | ~4 MB | 256m / 0.5 | `amneziawg` |
 | Psiphon | ~176 MB | ~6 MB | 256m / 0.5 | `psiphon` |
 | TrustTunnel | ~147 MB | ~14 MB | 256m / 0.5 | `trusttunnel` |
+| Lantern | ~251 MB | ~15 MB | 256m / 0.5 | `lantern` |
 | Tor | ~86 MB | ~68 MB | 256m / 0.5 | `tor` |
 
 | Footprint | Core only | Full stack |
@@ -168,10 +169,11 @@ The parser accepts MoaV's [`moav://` bundle format](#import-your-config) and the
 | VLESS + XHTTP + Reality | xray outbound | xhttp is Xray-only; the xray sidecar handles it on 11800+ |
 | XDNS (VLESS + mKCP over DNS) | xray outbound | bundle's `xdns-*.json` outbound passed through; imported disabled, see [below](#xdns-dns-only-fallback) |
 | WireGuard | sing-box `endpoints[]` | parsed from `wireguard.conf` |
-| AmneziaWG | `amneziawg` sidecar | userspace `amneziawg-go` + `awg setconf` + microsocks on awg0 default route; Linux hosts only ([why](docs/SIDECARS.md#amneziawg)) |
+| AmneziaWG | `amneziawg` sidecar | userspace `amneziawg-go` + `awg setconf` + microsocks on awg0 default route; needs `/dev/net/tun` + `NET_ADMIN` ([details](docs/SIDECARS.md#amneziawg)) |
 | TrustTunnel | `trusttunnel` sidecar | upstream prebuilt client (HTTP/2 + HTTP/3), run in SOCKS5 mode |
 | MasterDNS | `masterdns` sidecar | upstream binary from `masterking32/MasterDnsVPN` releases |
 | Psiphon | `psiphon` sidecar | builds `Psiphon-Labs/psiphon-tunnel-core` from source; tunnels out of the box with its embedded config |
+| Lantern (SS-2022 / Samizdat / Reflex / Hysteria2X) | `lantern` sidecar | upstream prebuilt `getlantern/lantern-box`; loads the bundle's `lantern.json`, races all protocols via its urltest group ([details](docs/SIDECARS.md#lantern)) |
 | Tor | `tor` sidecar | `peterdavehello/tor-socks-proxy` — SOCKS5 on :9150, no credentials |
 
 Every sidecar exposes its own SOCKS5 inbound on the `moav-net` Docker network; moav-client treats each as one entry in the balancer pool.
@@ -225,7 +227,7 @@ edit. Key sections:
 - `load_balancing.strategy` — `latency` | `priority` | `weighted`
 - `plugins` — `torrent_block`, `block_direct`, `routing_rules`
 - `singbox` / `xray` (enabled by default) / `sni_spoof` (off by default) — dialer sidecars
-- `sidecars` — `masterdns` / `amneziawg` / `psiphon` / `trusttunnel` / `tor`
+- `sidecars` — `masterdns` / `amneziawg` / `psiphon` / `trusttunnel` / `lantern` / `tor`
 
 Most users never edit `config.yaml` by hand — importing a bundle (Configs tab)
 and toggling endpoints/sidecars in the dashboard writes it for you, or use the
@@ -338,7 +340,7 @@ The API server listens on `proxy.api_port` (default 8088). Responses are JSON; a
 
 - [docs/INSTALL.md](docs/INSTALL.md) — headless / flag-driven install, network exposure
 - [docs/PLUGINS.md](docs/PLUGINS.md) — routing rules, the kill-switch, geoip, and the full template catalog
-- [docs/SIDECARS.md](docs/SIDECARS.md) — TrustTunnel, Psiphon, Tor, MasterDNS, AmneziaWG
+- [docs/SIDECARS.md](docs/SIDECARS.md) — TrustTunnel, Psiphon, Lantern, Tor, MasterDNS, AmneziaWG
 - [docs/SNI_SPOOFING.md](docs/SNI_SPOOFING.md) — optional decoy-ClientHello sidecar
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — sing-box bridge, balancer/failover, prober, docker control
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — common issues

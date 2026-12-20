@@ -120,6 +120,20 @@
     },
     {
       "customType": "regex",
+      "description": "LANTERN_BOX_VERSION: .env.example is the source; compose build-arg and Dockerfile ARG defaults move with it (tests/version-sync-test.sh). A bump must also add the new release's SHA256s to sidecars/lantern/Dockerfile",
+      "managerFilePatterns": [
+        "/^\\.env\\.example$/",
+        "/^docker-compose\\.yml$/",
+        "/^sidecars/[^/]+/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "(?:^|[\\s{])(?:ARG\\s+)?LANTERN_BOX_VERSION(?:=|:-)\"?(?<currentValue>[^\\s}\"']+)"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "getlantern/lantern-box"
+    },
+    {
+      "customType": "regex",
       "description": "PSIPHON_VERSION: .env.example is the source; compose build-arg and Dockerfile ARG defaults move with it (tests/version-sync-test.sh)",
       "managerFilePatterns": [
         "/^\\.env\\.example$/",

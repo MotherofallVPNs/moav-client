@@ -5,6 +5,31 @@ All notable changes to moav-client are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [1.6.0-rc.1] — 2026-12-20
+
+First release candidate for 1.6.0. The headline is the Lantern sidecar: the bundle's `lantern.json` is now imported and run on the upstream lantern-box client, so the server's Samizdat / Reflex / Hysteria2X legs — which stock sing-box cannot speak — work on the desktop docker-compose client. Linux amd64/arm64 containers only (Docker Desktop on macOS included); mobile stays Shadowsocks-2022-only via a stock sing-box app, so the mobile half of #59 remains open. A pre-release: for testers, not the stable channel.
+
+### Added
+- **Lantern sidecar** ([#59](https://github.com/MotherofallVPNs/moav-client/issues/59)):
+  the bundle's `lantern.json` is now imported instead of ignored. A new
+  `lantern` sidecar runs the upstream prebuilt
+  [getlantern/lantern-box](https://github.com/getlantern/lantern-box) client
+  (pinned by `LANTERN_BOX_VERSION`, SHA256-verified against the release's
+  checksums), racing the server's Shadowsocks-2022 / Samizdat / Reflex /
+  Hysteria2X legs through its urltest group and serving SOCKS5 on `:5700` as
+  one balancer endpoint. proxy-core rewrites the config's `127.0.0.1:1080`
+  inbound to `0.0.0.0:5700` for `moav-net`, and starts lantern-box with its
+  GeoIP downloads disabled so the sidecar never phones
+  `lanterngeo.lantern.io`. Linux amd64/arm64 containers only (that includes
+  Docker Desktop on macOS); mobile remains SS-2022-only via stock sing-box.
+  `tests/lantern-sidecar-test.sh` gates it in CI.
+
+### Fixed
+- **Docs: the AmneziaWG sidecar does work on macOS Docker Desktop.** v1.5.1 said
+  it needed Linux. `amneziawg-go` is userspace and only needs `/dev/net/tun` and
+  `NET_ADMIN`; retested on Docker Desktop 4.99.0 (engine 29.9.3) with awg0 up,
+  the default route on awg0 and traffic exiting at the server's address.
+
 ## [1.5.1] — 2026-12-10
 
 Robustness and privacy release on top of 1.5.0. A malformed field in one subscription entry no longer stops a whole protocol core, the AmneziaWG sidecar no longer resolves names outside its tunnel, bundle import finishes the job it started, and the bundle's XDNS configs are usable.

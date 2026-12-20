@@ -132,3 +132,6 @@ jobs:
 
       - name: amneziawg sidecar smoke (lookups go over awg0, not Docker's resolver)
         run: bash tests/amneziawg-sidecar-test.sh
+
+      - name: lantern sidecar smoke (pinned lantern-box accepts the generated config)
+        run: bash tests/lantern-sidecar-test.sh

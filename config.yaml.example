@@ -95,7 +95,7 @@ sni_spoof:
 
 # Optional protocol sidecars. Each needs its own config before it can tunnel,
 # so all default to off — enable via install flags (--sidecars) or the
-# dashboard. Valid kinds: masterdns, amneziawg, psiphon, trusttunnel, tor.
+# dashboard. Valid kinds: masterdns, amneziawg, psiphon, trusttunnel, lantern, tor.
 sidecars:
   masterdns:
     enabled: false
@@ -119,6 +119,11 @@ sidecars:
     priority: 5
     config:
       source_path: ""   # path to client.toml (needs upstream binary mounted)
+  lantern:
+    enabled: false
+    priority: 5
+    config:
+      source_path: ""   # path to the bundle's lantern.json (lantern-box config)
   tor:
     enabled: false
     priority: 5

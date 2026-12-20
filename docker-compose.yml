@@ -11,7 +11,7 @@ services:
         # footer / `moav-client version`. The `moav-client` wrapper exports this
         # from the VERSION file; the fallback here mirrors it for a bare
         # `docker compose build` (kept in sync by tests/version-sync-test.sh).
-        MOAV_VERSION: "${MOAV_VERSION:-1.5.1}"
+        MOAV_VERSION: "${MOAV_VERSION:-1.6.0-rc.1}"
     env_file:
       # Picks up SOCKS5_USERNAME / SOCKS5_PASSWORD / MOAV_DASHBOARD_USER /
       # MOAV_DASHBOARD_PASS for the listener and API basic-auth.
@@ -266,6 +266,33 @@ services:
       - GODEBUG=multipathtcp=0
     networks: [moav-net]
     restart: unless-stopped
+
+  # lantern-box — Lantern's sing-box superset client. Loads the bundle's
+  # lantern.json (urltest across Shadowsocks-2022 / Samizdat / Reflex /
+  # Hysteria2X) and serves SOCKS5 on :5700. The Lantern-only protocols need
+  # this core; stock sing-box can't speak them.
+  lantern:
+    build:
+      context: ./sidecars/lantern
+      args:
+        LANTERN_BOX_VERSION: "${LANTERN_BOX_VERSION:-v0.0.275}"
+    profiles: [lantern, all-sidecars]
+    mem_limit: 256m
+    cpus: 0.5
+    volumes:
+      - ./data/sidecar-configs/lantern:/etc/lantern
+    environment:
+      - GODEBUG=multipathtcp=0
+    networks: [moav-net]
+    restart: unless-stopped
+    healthcheck:
+      # lantern only gets a config once a bundle carrying lantern.json is
+      # imported; otherwise it idles. Healthy if no config yet OR it parses.
+      test: ["CMD-SHELL", "[ ! -s /etc/lantern/lantern.json ] || lantern-box check --config /etc/lantern/lantern.json"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
 
   dns-tunnels:
     build:

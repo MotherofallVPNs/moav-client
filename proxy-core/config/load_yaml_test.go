@@ -48,6 +48,7 @@ func TestLoad_ExampleConfigMatchesDefaults(t *testing.T) {
 		AmneziaWG:   SidecarEntry{Priority: 5, Config: map[string]string{"source_path": ""}},
 		Psiphon:     SidecarEntry{Priority: 5, Config: map[string]string{"config_json": ""}},
 		TrustTunnel: SidecarEntry{Priority: 5, Config: map[string]string{"source_path": ""}},
+		Lantern:     SidecarEntry{Priority: 5, Config: map[string]string{"source_path": ""}},
 		Tor:         SidecarEntry{Priority: 5},
 	}
 	if !reflect.DeepEqual(cfg, want) {
