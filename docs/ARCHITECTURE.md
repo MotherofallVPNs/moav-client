@@ -160,6 +160,11 @@ the secrets / paths needed:
 - **psiphon**: writes either the verbatim `config_json` blob or a minimal
   default to `psiphon/psiphon.config`. The sidecar builds the
   `Psiphon-Labs/psiphon-tunnel-core` ConsoleClient from source.
+- **lantern**: copies the bundle's `lantern.json` (at `config.source_path`) to
+  `lantern/lantern.json`, replacing its `127.0.0.1:1080` inbound with
+  `0.0.0.0:5700` so proxy-core reaches the sidecar over `moav-net`. The
+  sidecar runs the prebuilt `getlantern/lantern-box` client (pinned via
+  `LANTERN_BOX_VERSION`, SHA256-verified).
 
 Each sidecar's docker-compose entry mounts the matching subdirectory at the
 container's expected path (e.g. `./data/sidecar-configs/masterdns` →
@@ -202,6 +207,7 @@ service name on `moav-net`) and `Config["sidecar_kind"] = <name>`, so
 | psiphon | `psiphon:5400` | 5 |
 | amneziawg | `amneziawg:5500` | 5 |
 | trusttunnel | `trusttunnel:5600` | 5 |
+| lantern | `lantern:5700` | 5 |
 | tor | `tor:9150` | 5 |
 
 `Priority` feeds the `priority` strategy (ascending — masterdns first) and the
@@ -267,6 +273,7 @@ stack.
 | `amneziawg` | amneziawg | `./sidecars/amneziawg` |
 | `psiphon` | psiphon | `./sidecars/psiphon` |
 | `trusttunnel` | trusttunnel | `./sidecars/trusttunnel` |
+| `lantern` | lantern | `./sidecars/lantern` |
 | `tor` | tor | `peterdavehello/tor-socks-proxy` |
 | `sni-spoof` | sni-spoof | `./sidecars/sni-spoof` |
 | `https` | caddy | `caddy:2` (HTTPS termination) |

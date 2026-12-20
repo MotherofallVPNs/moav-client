@@ -236,6 +236,8 @@ func SidecarDockerService(kind string) string {
 		return "amneziawg"
 	case "trusttunnel":
 		return "trusttunnel"
+	case "lantern":
+		return "lantern"
 	case "psiphon":
 		return "psiphon"
 	case "tor":

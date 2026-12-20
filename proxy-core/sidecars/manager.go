@@ -34,6 +34,7 @@ func (m *SidecarManager) EnabledEndpoints() []subscription.Endpoint {
 		{"tor", "tor", 9150, prio(m.Config.Tor, 5), m.Config.Tor},
 		{"amneziawg", "amneziawg", 5500, prio(m.Config.AmneziaWG, 5), m.Config.AmneziaWG},
 		{"trusttunnel", "trusttunnel", 5600, prio(m.Config.TrustTunnel, 5), m.Config.TrustTunnel},
+		{"lantern", "lantern", 5700, prio(m.Config.Lantern, 5), m.Config.Lantern},
 	}
 
 	var out []subscription.Endpoint

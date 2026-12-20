@@ -21,6 +21,7 @@ import (
 //   psiphon/psiphon.config
 //   amneziawg/awg0.conf
 //   trusttunnel/client.toml
+//   lantern/lantern.json
 func (m *SidecarManager) GenerateConfigs(baseDir string) error {
 	if m.Config.MasterDNS.Enabled {
 		if err := writeMasterDNS(baseDir, m.Config.MasterDNS.Config); err != nil {
@@ -40,6 +41,11 @@ func (m *SidecarManager) GenerateConfigs(baseDir string) error {
 	if m.Config.TrustTunnel.Enabled {
 		if err := writeTrustTunnel(baseDir, m.Config.TrustTunnel.Config); err != nil {
 			return fmt.Errorf("trusttunnel: %w", err)
+		}
+	}
+	if m.Config.Lantern.Enabled {
+		if err := writeLantern(baseDir, m.Config.Lantern.Config); err != nil {
+			return fmt.Errorf("lantern: %w", err)
 		}
 	}
 	return nil
@@ -189,6 +195,43 @@ func writeTrustTunnel(baseDir string, c map[string]string) error {
 	// can reach it over moav-net without auth plumbing.
 	out := stripListenerSections(string(raw)) + "\n[listener.socks]\naddress = \"127.0.0.1:5601\"\n"
 	return writeAtomic(filepath.Join(baseDir, "trusttunnel", "client.toml"), []byte(out))
+}
+
+// writeLantern copies the bundle's lantern.json (a sing-box config for the
+// lantern-box core: urltest across Shadowsocks-2022 / Samizdat / Reflex /
+// Hysteria2X) with one change: the server emits a 127.0.0.1:1080 mixed
+// inbound for running lantern-box directly on a host, but proxy-core reaches
+// the sidecar over moav-net, so the inbound is replaced with 0.0.0.0:5700
+// (the port sidecars/manager.go publishes). Outbounds, DNS and routing are
+// passed through untouched.
+func writeLantern(baseDir string, c map[string]string) error {
+	src := ""
+	if c != nil {
+		src = c["source_path"]
+	}
+	if src == "" {
+		// No-op: container entrypoint waits for lantern.json and will idle.
+		return nil
+	}
+	raw, err := os.ReadFile(src)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", src, err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return fmt.Errorf("parse %s: %w", src, err)
+	}
+	cfg["inbounds"] = []map[string]any{{
+		"type":        "mixed",
+		"tag":         "mixed-in",
+		"listen":      "0.0.0.0",
+		"listen_port": 5700,
+	}}
+	enc, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode lantern.json: %w", err)
+	}
+	return writeAtomic(filepath.Join(baseDir, "lantern", "lantern.json"), enc)
 }
 
 // stripListenerSections drops every TOML section whose header starts with

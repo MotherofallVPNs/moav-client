@@ -319,7 +319,7 @@ fi
 # (download = compressed layers fetched/built; disk = final image on disk).
 #   comp_meta <kind> -> "<download MB>|<disk MB>|<Label>|<one-liner>"
 CORE_KINDS=(proxy-core web-ui sing-box xray)
-SIDECAR_KINDS=(masterdns amneziawg psiphon trusttunnel tor)
+SIDECAR_KINDS=(masterdns amneziawg psiphon trusttunnel lantern tor)
 comp_meta() {
   case "$1" in
     proxy-core)  echo "8|18|proxy-core|Go binary — SOCKS5 / HTTP CONNECT + balancer + API" ;;
@@ -330,6 +330,7 @@ comp_meta() {
     amneziawg)   echo "60|149|AmneziaWG|amneziawg-go + microsocks (needs NET_ADMIN + /dev/net/tun)" ;;
     psiphon)     echo "70|176|Psiphon|Psiphon ConsoleClient — connects via embedded config" ;;
     trusttunnel) echo "60|147|TrustTunnel|HTTP/2 + HTTP/3 tunnel (official client; needs client.toml from your bundle)" ;;
+    lantern)     echo "30|176|Lantern|lantern-box — SS-2022 / Samizdat / Reflex / Hysteria2X (needs lantern.json from your bundle)" ;;
     tor)         echo "30|86|Tor|Tor SOCKS5 on :9150 (peterdavehello/tor-socks-proxy)" ;;
   esac
 }
@@ -454,7 +455,7 @@ current_enabled_sidecars() {
   python3 - "$cfg" <<'PY' 2>/dev/null || true
 import re, sys, pathlib
 src = pathlib.Path(sys.argv[1]).read_text()
-for kind in ("masterdns","amneziawg","psiphon","trusttunnel","tor"):
+for kind in ("masterdns","amneziawg","psiphon","trusttunnel","lantern","tor"):
     m = re.search(r'^\s*'+kind+r':\s*\n(?:\s*#.*\n)*?\s*enabled:\s*(true|false)', src, re.MULTILINE)
     if m and m.group(1) == "true":
         print(kind)
@@ -837,6 +838,13 @@ if printf '%s\n' "${SIDECARS[@]:-}" | grep -qx "trusttunnel"; then
   warn "TrustTunnel is started but idle until you give it your TrustTunnel config."
   note "Importing a MoaV bundle wires sidecars.trusttunnel.config.source_path (client.toml) for you;"
   note "otherwise point it at your client.toml, then:  ${MC} sidecar add trusttunnel"
+fi
+
+if printf '%s\n' "${SIDECARS[@]:-}" | grep -qx "lantern"; then
+  echo ""
+  warn "Lantern is started but idle until you give it your lantern.json."
+  note "Importing a MoaV bundle wires sidecars.lantern.config.source_path (lantern.json) for you;"
+  note "otherwise point it at your lantern.json, then:  ${MC} sidecar add lantern"
 fi
 
 echo ""

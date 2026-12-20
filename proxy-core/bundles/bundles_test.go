@@ -39,6 +39,7 @@ func TestExtract_DetectsKnownFiles(t *testing.T) {
 		"my-server/wireguard.conf":   "[Interface]\nPrivateKey = aaa\n",
 		"my-server/amneziawg.conf":   "[Interface]\nPrivateKey = bbb\nJc = 4\n",
 		"my-server/trusttunnel.toml": "[endpoint]\nhostname = \"t.example.com\"\n",
+		"my-server/lantern.json":     `{"inbounds":[{"type":"mixed","listen":"127.0.0.1","listen_port":1080}],"outbounds":[]}`,
 		"my-server/masterdns-instructions.txt": `# Tunnel Domain:
 m.example.com
 # encryption method:
@@ -67,6 +68,7 @@ abcdef0123456789
 		{res.WireGuardConfPath, "wireguard.conf", "wireguard"},
 		{res.AmneziaWGConfPath, "amneziawg.conf", "amneziawg"},
 		{res.TrustTunnelPath, "trusttunnel.toml", "trusttunnel"},
+		{res.LanternPath, "lantern.json", "lantern"},
 	}
 	for _, c := range checks {
 		if !strings.HasSuffix(c.got, c.wantSuffix) {
@@ -84,7 +86,7 @@ abcdef0123456789
 		t.Errorf("masterdns method: want 5, got %q", res.MasterDNSMethod)
 	}
 	// Files should physically exist on disk inside base/my-server/.
-	for _, name := range []string{"subscription.txt", "wireguard.conf", "amneziawg.conf", "trusttunnel.toml"} {
+	for _, name := range []string{"subscription.txt", "wireguard.conf", "amneziawg.conf", "trusttunnel.toml", "lantern.json"} {
 		if _, err := os.Stat(filepath.Join(base, "my-server", name)); err != nil {
 			t.Errorf("expected %s on disk: %v", name, err)
 		}

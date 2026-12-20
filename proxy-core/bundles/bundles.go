@@ -30,6 +30,7 @@ type Result struct {
 	MasterDNSKey      string    `json:"masterdns_key"`     // from masterdns-client_config.toml or -instructions.txt
 	MasterDNSMethod   string    `json:"masterdns_method"`  // from masterdns-client_config.toml or -instructions.txt
 	TrustTunnelPath   string    `json:"trusttunnel_path"`  // trusttunnel.toml path
+	LanternPath       string    `json:"lantern_path"`      // lantern.json path (lantern-box sing-box config)
 	XrayConfigPaths   []string  `json:"xray_configs"`      // xdns-config.json / xdns-direct-config.json
 	Skipped           []Skipped `json:"skipped"`           // extracted but not wired into config
 }
@@ -139,6 +140,12 @@ func Extract(zipBytes []byte, baseDir, requestedName string) (*Result, error) {
 			res.WireGuardConfPath = outPath
 		case base == "trusttunnel.toml":
 			res.TrustTunnelPath = outPath
+		case base == "lantern.json":
+			// The lantern-box sing-box config (SS-2022 / Samizdat / Reflex /
+			// Hysteria2X behind a urltest). lantern-ipv6.json, when present,
+			// stays extracted on disk for manual use; the sidecar runs the
+			// primary config.
+			res.LanternPath = outPath
 		case base == "xdns-config.json" || base == "xdns-direct-config.json":
 			res.XrayConfigPaths = append(res.XrayConfigPaths, outPath)
 		case base == "masterdns-client_config.toml":
