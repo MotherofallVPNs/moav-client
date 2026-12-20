@@ -1,0 +1,121 @@
+{
+  "log": {
+    "level": "warn",
+    "timestamp": true
+  },
+  "dns": {
+    "servers": [
+      {
+        "tag": "dns-remote",
+        "type": "tcp",
+        "server": "1.1.1.1",
+        "detour": "select"
+      },
+      {
+        "tag": "dns-local",
+        "type": "local"
+      }
+    ],
+    "final": "dns-remote"
+  },
+  "inbounds": [
+    {
+      "type": "mixed",
+      "tag": "mixed-in",
+      "listen": "0.0.0.0",
+      "listen_port": 5700
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "selector",
+      "tag": "select",
+      "outbounds": [
+        "auto",
+        "shadowsocks",
+        "samizdat",
+        "reflex",
+        "hysteria2"
+      ],
+      "default": "auto"
+    },
+    {
+      "type": "urltest",
+      "tag": "auto",
+      "outbounds": [
+        "shadowsocks",
+        "samizdat",
+        "reflex",
+        "hysteria2"
+      ],
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": "3m",
+      "tolerance": 50
+    },
+    {
+      "type": "shadowsocks",
+      "tag": "shadowsocks",
+      "server": "192.0.2.10",
+      "server_port": 8446,
+      "method": "2022-blake3-aes-128-gcm",
+      "password": "viaQl1IPNZ/xcyyjlztzwQ==:fuvzbMsTXfWJHzVbH6z25A=="
+    },
+    {
+      "type": "samizdat",
+      "tag": "samizdat",
+      "server": "192.0.2.10",
+      "server_port": 8447,
+      "public_key": "80587fc6348aa7b616dbfdc351c9d1268bd3b4170ef634e842e97ef263cd6861",
+      "short_id": "0123456789abcdef",
+      "server_name": "fixture.invalid",
+      "cert_spki_sha256": "c5467174cc9624e427a65427f10d3c919ae6642c1e91c645c50dbb22e006e826"
+    },
+    {
+      "type": "reflex",
+      "tag": "reflex",
+      "server": "192.0.2.10",
+      "server_port": 8448,
+      "cert_pem": "-----BEGIN CERTIFICATE-----\nMIIBaDCCAQ6gAwIBAgIUY6eZikIZr+jLew2U43s4/Won7GQwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPZml4dHVyZS5pbnZhbGlkMB4XDTI2MTIyMDAxNTAwMFoXDTM2\nMTIxNzAxNTAwMFowGjEYMBYGA1UEAwwPZml4dHVyZS5pbnZhbGlkMFkwEwYHKoZI\nzj0CAQYIKoZIzj0DAQcDQgAEHcG6CW6uu2SIompO03ROCmmd5JT5WPzcWCuLw01f\naT1q1gb47mwDtVF/XLw52dPi/toRus9S7jWH1K+g299B3aMyMDAwHQYDVR0OBBYE\nFPMiSlf7vLs5naRBBhIza+6vrLigMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0E\nAwIDSAAwRQIhAJNhyvn5veCKitZC3nlZeACGplfnBYC5+550j9bSeR9QAiBCVvGE\nFSGTIxgZP+Q7R3SscZbxFRxgTk1kiCZNqJVqlw==\n-----END CERTIFICATE-----\n",
+      "key_pem": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgj6dJ/EQyURnLcnQq\nKaCcxJgnwrfvWR//7iGGHOCK3Q+hRANCAAQdwboJbq67ZIiiak7TdE4KaZ3klPlY\n/NxYK4vDTV9pPWrWBvjubAO1UX9cvDnZ0+L+2hG6z1LuNYfUr6Db30Hd\n-----END PRIVATE KEY-----\n"
+    },
+    {
+      "type": "hysteria2x",
+      "tag": "hysteria2",
+      "server": "192.0.2.10",
+      "server_port": 8449,
+      "password": "fixture-password",
+      "pre_initial_junk": true,
+      "tls": {
+        "enabled": true,
+        "server_name": "fixture.invalid",
+        "alpn": [
+          "h3"
+        ],
+        "certificate_public_key_sha256": [
+          "xUZxdMyWJOQnplQn8Q08kZrmZCwekcZFxQ27IuAG6CY="
+        ]
+      }
+    },
+    {
+      "type": "direct",
+      "tag": "direct"
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "action": "sniff"
+      },
+      {
+        "protocol": "dns",
+        "action": "hijack-dns"
+      },
+      {
+        "ip_is_private": true,
+        "outbound": "direct"
+      }
+    ],
+    "final": "select",
+    "default_domain_resolver": "dns-local"
+  }
+}

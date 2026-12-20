@@ -1343,6 +1343,9 @@ func (s *Server) addSourceToConfig(res *bundles.Result) ([]string, error) {
 		if res.TrustTunnelPath != "" {
 			sidecarCfg("trusttunnel").set("source_path", relativeIfPossible(res.TrustTunnelPath))
 		}
+		if res.LanternPath != "" {
+			sidecarCfg("lantern").set("source_path", relativeIfPossible(res.LanternPath))
+		}
 		return nil
 	})
 	if err != nil {

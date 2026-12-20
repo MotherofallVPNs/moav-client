@@ -39,7 +39,7 @@ fi
 API="http://localhost:8088"
 DASHBOARD="http://localhost:3001"
 
-SIDECAR_KINDS=(masterdns amneziawg psiphon trusttunnel tor)
+SIDECAR_KINDS=(masterdns amneziawg psiphon trusttunnel lantern tor)
 
 # Read a value from .env (last wins; strips quotes). Empty if absent.
 env_val() {

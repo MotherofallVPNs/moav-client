@@ -44,6 +44,7 @@ const TAG_COLOR: Record<string, string> = {
   masterdns: "#2dd4bf",
   trusttunnel: "#c084fc",
   psiphon: "#a3e635",
+  lantern: "#fb923c",
   tor: "#818cf8",
   dnstt: "#facc15",
 };
@@ -92,6 +93,7 @@ interface UploadResult {
     masterdns_domain?: string;
     masterdns_key?: string;
     trusttunnel_path?: string;
+    lantern_path?: string;
     skipped?: { file: string; reason: string }[];
   };
   sidecars_enabled?: string[];
@@ -401,7 +403,8 @@ export default function Sources({ refreshTick }: Props) {
           A bundle is a <code>.zip</code> exported from your MoaV server's per-user
           directory. moav-client scans it for <code>subscription.txt</code>,{" "}
           <code>wireguard.conf</code>, <code>amneziawg.conf</code>,{" "}
-          <code>trusttunnel.toml</code>, <code>masterdns-instructions.txt</code> and
+          <code>trusttunnel.toml</code>, <code>lantern.json</code>,{" "}
+          <code>masterdns-instructions.txt</code> and
           registers a new source. 64 MB max. Endpoints from each source share a
           pool but you can disable individual ones in the <strong>Endpoints</strong> tab.
         </div>
@@ -426,6 +429,7 @@ export default function Sources({ refreshTick }: Props) {
           {lastUpload.result.wireguard_conf && " · wireguard"}
           {lastUpload.result.amneziawg_conf && " · amneziawg"}
           {lastUpload.result.trusttunnel_path && " · trusttunnel"}
+          {lastUpload.result.lantern_path && " · lantern"}
           {lastUpload.result.masterdns_domain && (
             <>
               {" · masterdns="}

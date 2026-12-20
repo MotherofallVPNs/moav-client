@@ -27,7 +27,7 @@ of an outage, is exactly the wrong moment to be editing config.
 
 moav-client takes the whole bundle and does that for you. It delegates the real protocol
 cryptography to sing-box plus a stack of optional sidecars (MasterDNS, AmneziaWG, Psiphon,
-TrustTunnel, Tor), latency-probes every endpoint end-to-end through its own tunnel, load-
+TrustTunnel, Lantern, Tor), latency-probes every endpoint end-to-end through its own tunnel, load-
 balances across the healthy set, and exposes a single local SOCKS5 / HTTP CONNECT proxy.
 Point your browser or system at that one address; it routes through whichever server
 endpoint is fastest and alive right now. A React dashboard styled to match the MoaV admin
@@ -109,6 +109,7 @@ Measured on-disk image size (amd64). Core always runs; sidecars are opt-in via
 | AmneziaWG | ~149 MB | ~4 MB | 256m / 0.5 | `amneziawg` |
 | Psiphon | ~176 MB | ~6 MB | 256m / 0.5 | `psiphon` |
 | TrustTunnel | ~147 MB | ~14 MB | 256m / 0.5 | `trusttunnel` |
+| Lantern | ~251 MB | ~15 MB | 256m / 0.5 | `lantern` |
 | Tor | ~86 MB | ~68 MB | 256m / 0.5 | `tor` |
 
 | Footprint | Core only | Full stack |
@@ -172,6 +173,7 @@ The parser accepts MoaV's [`moav://` bundle format](#import-your-config) and the
 | TrustTunnel | `trusttunnel` sidecar | upstream prebuilt client (HTTP/2 + HTTP/3), run in SOCKS5 mode |
 | MasterDNS | `masterdns` sidecar | upstream binary from `masterking32/MasterDnsVPN` releases |
 | Psiphon | `psiphon` sidecar | builds `Psiphon-Labs/psiphon-tunnel-core` from source; tunnels out of the box with its embedded config |
+| Lantern (SS-2022 / Samizdat / Reflex / Hysteria2X) | `lantern` sidecar | upstream prebuilt `getlantern/lantern-box`; loads the bundle's `lantern.json`, races all protocols via its urltest group ([details](docs/SIDECARS.md#lantern)) |
 | Tor | `tor` sidecar | `peterdavehello/tor-socks-proxy` — SOCKS5 on :9150, no credentials |
 
 Every sidecar exposes its own SOCKS5 inbound on the `moav-net` Docker network; moav-client treats each as one entry in the balancer pool.
@@ -225,7 +227,7 @@ edit. Key sections:
 - `load_balancing.strategy` — `latency` | `priority` | `weighted`
 - `plugins` — `torrent_block`, `block_direct`, `routing_rules`
 - `singbox` / `xray` (enabled by default) / `sni_spoof` (off by default) — dialer sidecars
-- `sidecars` — `masterdns` / `amneziawg` / `psiphon` / `trusttunnel` / `tor`
+- `sidecars` — `masterdns` / `amneziawg` / `psiphon` / `trusttunnel` / `lantern` / `tor`
 
 Most users never edit `config.yaml` by hand — importing a bundle (Configs tab)
 and toggling endpoints/sidecars in the dashboard writes it for you, or use the
@@ -338,7 +340,7 @@ The API server listens on `proxy.api_port` (default 8088). Responses are JSON; a
 
 - [docs/INSTALL.md](docs/INSTALL.md) — headless / flag-driven install, network exposure
 - [docs/PLUGINS.md](docs/PLUGINS.md) — routing rules, the kill-switch, geoip, and the full template catalog
-- [docs/SIDECARS.md](docs/SIDECARS.md) — TrustTunnel, Psiphon, Tor, MasterDNS, AmneziaWG
+- [docs/SIDECARS.md](docs/SIDECARS.md) — TrustTunnel, Psiphon, Lantern, Tor, MasterDNS, AmneziaWG
 - [docs/SNI_SPOOFING.md](docs/SNI_SPOOFING.md) — optional decoy-ClientHello sidecar
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — sing-box bridge, balancer/failover, prober, docker control
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — common issues

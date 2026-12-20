@@ -21,10 +21,11 @@ func TestEnabledEndpoints_PortsAndDefaults(t *testing.T) {
 		MasterDNS:   config.SidecarEntry{Enabled: true},
 		Tor:         config.SidecarEntry{Enabled: true},
 		TrustTunnel: config.SidecarEntry{Enabled: true},
+		Lantern:     config.SidecarEntry{Enabled: true},
 	}}
 	eps := m.EnabledEndpoints()
-	if len(eps) != 3 {
-		t.Fatalf("want 3 endpoints, got %d", len(eps))
+	if len(eps) != 4 {
+		t.Fatalf("want 4 endpoints, got %d", len(eps))
 	}
 
 	byName := map[string]struct {
@@ -57,6 +58,9 @@ func TestEnabledEndpoints_PortsAndDefaults(t *testing.T) {
 	}
 	if got := byName["sidecar-trusttunnel"]; got.addr != "trusttunnel:5600" || got.priority != 5 {
 		t.Errorf("trusttunnel: got %+v, want addr trusttunnel:5600 priority 5", got)
+	}
+	if got := byName["sidecar-lantern"]; got.addr != "lantern:5700" || got.priority != 5 {
+		t.Errorf("lantern: got %+v, want addr lantern:5700 priority 5", got)
 	}
 }
 
@@ -321,6 +325,60 @@ func TestWriteTrustTunnel(t *testing.T) {
 	// Missing source file → error.
 	if err := writeTrustTunnel(base, map[string]string{"source_path": "/no/such/file"}); err == nil {
 		t.Error("expected error for missing source file")
+	}
+}
+
+func TestWriteLantern(t *testing.T) {
+	base := t.TempDir()
+
+	// No source_path → no-op.
+	if err := writeLantern(base, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "lantern", "lantern.json")); !os.IsNotExist(err) {
+		t.Errorf("expected no file without source_path, stat err=%v", err)
+	}
+
+	// The server emits a 127.0.0.1:1080 inbound; the copy must listen on
+	// 0.0.0.0:5700 and keep outbounds/route untouched.
+	src := filepath.Join(t.TempDir(), "lantern.json")
+	body := `{
+	  "inbounds": [{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": 1080}],
+	  "outbounds": [{"type": "shadowsocks", "tag": "shadowsocks", "server": "192.0.2.10", "server_port": 8446}],
+	  "route": {"final": "select"}
+	}`
+	if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeLantern(base, map[string]string{"source_path": src}); err != nil {
+		t.Fatal(err)
+	}
+	got := readFile(t, filepath.Join(base, "lantern", "lantern.json"))
+	if strings.Contains(got, "127.0.0.1") || strings.Contains(got, "1080") {
+		t.Errorf("loopback inbound should be replaced:\n%s", got)
+	}
+	if !strings.Contains(got, `"listen": "0.0.0.0"`) || !strings.Contains(got, `"listen_port": 5700`) {
+		t.Errorf("inbound should listen on 0.0.0.0:5700:\n%s", got)
+	}
+	if !strings.Contains(got, "shadowsocks") || !strings.Contains(got, "192.0.2.10") {
+		t.Errorf("outbounds should be preserved:\n%s", got)
+	}
+	if !strings.Contains(got, `"final": "select"`) {
+		t.Errorf("route should be preserved:\n%s", got)
+	}
+
+	// Missing source file → error.
+	if err := writeLantern(base, map[string]string{"source_path": "/no/such/file"}); err == nil {
+		t.Error("expected error for missing source file")
+	}
+
+	// Invalid JSON → error (a corrupt config must not reach the container).
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	if err := os.WriteFile(bad, []byte("not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeLantern(base, map[string]string{"source_path": bad}); err == nil {
+		t.Error("expected error for invalid JSON")
 	}
 }
 

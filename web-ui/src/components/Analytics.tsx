@@ -107,6 +107,7 @@ const PROTOCOL_COLORS: Record<string, string> = {
   masterdns:    "#2dd4bf", // cyan-teal
   tor:          "#818cf8", // indigo
   trusttunnel:  "#c084fc", // violet
+  lantern:      "#fb923c", // orange
   dnstt:        "#facc15", // yellow
 
   // Catch-all for legacy / unknown.
