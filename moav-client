@@ -159,11 +159,11 @@ cmd_info() {
 # Build "--profile X --profile Y" args for currently-enabled sidecars
 # (those whose config.yaml block says enabled: true).
 enabled_profiles() {
-  python3 - <<'PY'
-import re, pathlib
+  SIDECAR_KINDS_STR="${SIDECAR_KINDS[*]}" python3 - <<'PY'
+import os, re, pathlib
 src = pathlib.Path("config.yaml").read_text() if pathlib.Path("config.yaml").exists() else ""
 out = []
-for kind in ("masterdns","amneziawg","psiphon","trusttunnel","tor"):
+for kind in os.environ["SIDECAR_KINDS_STR"].split():
     m = re.search(r'^\s*' + kind + r':\s*\n(?:\s*#.*\n)*?\s*enabled:\s*(true|false)', src, re.MULTILINE)
     if m and m.group(1) == "true":
         out.append(kind)
