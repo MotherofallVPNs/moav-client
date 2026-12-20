@@ -66,7 +66,7 @@ through a chosen endpoint). Start there.
   active `direct` rules when the kill-switch is on.
 
 ### A sidecar container is up but not tunneling
-- Sidecars need their config: MasterDNS (`domain`+`key`), AmneziaWG/TrustTunnel
+- Sidecars need their config: MasterDNS (`domain`+`key`), AmneziaWG/TrustTunnel/Lantern
   (`source_path`). Importing a bundle wires these automatically; check the
   `sidecars.<kind>.config` block in `config.yaml`.
 - Psiphon tunnels out of the box; Tor may take a minute to bootstrap a circuit.

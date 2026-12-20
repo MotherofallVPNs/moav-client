@@ -58,7 +58,7 @@ git clone https://github.com/MotherofallVPNs/moav-client && cd moav-client
 | `MOAV_DIR` | `--dir` | install directory (default `~/moav-client`) |
 | `MOAV_SUBSCRIPTION` | `--subscription` | path to a `subscription.txt` to wire into `config.yaml` |
 | `MOAV_WG_CONF` | `--wg-conf` | WireGuard `.conf` to register |
-| `MOAV_SIDECARS` | `--sidecars` | comma list: `masterdns,amneziawg,psiphon,trusttunnel,tor` |
+| `MOAV_SIDECARS` | `--sidecars` | comma list: `masterdns,amneziawg,psiphon,trusttunnel,lantern,tor` |
 | `MOAV_SKIP_BUILD=1` | `--skip-build` | skip image build (fast re-up) |
 | `MOAV_REPO_URL` / `MOAV_REPO_BRANCH` | `--repo` / `--branch` | override source |
 | `MOAV_NO_OPEN=1` | — | don't auto-open the dashboard |

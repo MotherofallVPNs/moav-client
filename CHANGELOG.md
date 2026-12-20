@@ -5,6 +5,21 @@ All notable changes to moav-client are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- **Lantern sidecar** ([#59](https://github.com/MotherofallVPNs/moav-client/issues/59)):
+  the bundle's `lantern.json` is now imported instead of ignored. A new
+  `lantern` sidecar runs the upstream prebuilt
+  [getlantern/lantern-box](https://github.com/getlantern/lantern-box) client
+  (pinned by `LANTERN_BOX_VERSION`, SHA256-verified against the release's
+  checksums), racing the server's Shadowsocks-2022 / Samizdat / Reflex /
+  Hysteria2X legs through its urltest group and serving SOCKS5 on `:5700` as
+  one balancer endpoint. proxy-core rewrites the config's `127.0.0.1:1080`
+  inbound to `0.0.0.0:5700` for `moav-net`, and starts lantern-box with its
+  GeoIP downloads disabled so the sidecar never phones
+  `lanterngeo.lantern.io`. Linux amd64/arm64 containers only (that includes
+  Docker Desktop on macOS); mobile remains SS-2022-only via stock sing-box.
+  `tests/lantern-sidecar-test.sh` gates it in CI.
+
 ### Fixed
 - **Docs: the AmneziaWG sidecar does work on macOS Docker Desktop.** v1.5.1 said
   it needed Linux. `amneziawg-go` is userspace and only needs `/dev/net/tun` and

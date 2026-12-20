@@ -259,6 +259,7 @@ func TestAddSourceToConfig_WiresBundle(t *testing.T) {
 		WireGuardConfPath: "data/gamma/wireguard.conf",
 		AmneziaWGConfPath: "data/gamma/moav-x-awg.conf",
 		TrustTunnelPath:   "data/gamma/trusttunnel.toml",
+		LanternPath:       "data/gamma/lantern.json",
 		MasterDNSDomain:   "m.gamma.example",
 		MasterDNSKey:      "00ff",
 		MasterDNSMethod:   "5",
@@ -295,6 +296,12 @@ func TestAddSourceToConfig_WiresBundle(t *testing.T) {
 	}
 	if cfg.Sidecars.Psiphon.Enabled {
 		t.Error("a sidecar the bundle did not supply must stay off")
+	}
+	if got, want := cfg.Sidecars.Lantern.Config, map[string]string{"source": "gamma", "source_path": "data/gamma/lantern.json"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("lantern config = %#v, want %#v", got, want)
+	}
+	if cfg.Sidecars.Lantern.Enabled {
+		t.Error("lantern is experimental and must stay disabled on import")
 	}
 	if got := cfg.Sidecars.AmneziaWG.Config["source_path"]; got != "data/gamma/moav-x-awg.conf" {
 		t.Errorf("amneziawg source_path = %q", got)

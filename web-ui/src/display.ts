@@ -12,6 +12,7 @@ const PRETTY: Record<string, string> = {
   masterdns: "MasterDNS",
   trusttunnel: "TrustTunnel",
   psiphon: "Psiphon",
+  lantern: "Lantern",
   tor: "Tor",
   dnstt: "DNSTT",
   hysteria2: "Hysteria2",

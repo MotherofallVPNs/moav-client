@@ -170,6 +170,7 @@ type SidecarsConfig struct {
 	Tor         SidecarEntry `yaml:"tor"`
 	AmneziaWG   SidecarEntry `yaml:"amneziawg"`
 	TrustTunnel SidecarEntry `yaml:"trusttunnel"`
+	Lantern     SidecarEntry `yaml:"lantern"`
 }
 
 // Defaults returns a Config with sensible defaults.

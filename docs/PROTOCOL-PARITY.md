@@ -44,7 +44,7 @@ local SOCKS5 the balancer dials:
 | wstunnel (WG-over-wss) | ❌ | — | No client transport. Bundle `*-wgws.conf` is extracted and reported in the import's `result.skipped`. It shares the WireGuard key of `-wg.conf`, so the two can't run at once, and through the client's CONNECT-only SOCKS5 it would lose WireGuard's UDP advantage |
 | XDNS (Xray mKCP over DNS) | ✅ | xray, bundle `xdns-config.json` / `xdns-direct-config.json` passed through | **Imported disabled**: on Xray endpoints the prober times only the local CONNECT grant, so XDNS reads a few ms and the latency strategy would send everything through a ~24-60 kbit/s DNS tunnel. Enable it when only DNS gets out ([README](../README.md#xdns-dns-only-fallback)) |
 | GooseRelay | ❌ | — | no client path |
-| Lantern (v2.6.0-rc.1, opt-in) | ❌ | — | needs a lantern-box client; the importer ignores `lantern.json` |
+| Lantern (v2.6.0-rc.1, opt-in) | ✅ | sidecar `:5700` | bundle `lantern.json` → `writeLantern`; the `lantern` sidecar runs the upstream `getlantern/lantern-box` client, racing SS-2022 / Samizdat / Reflex / Hysteria2X internally via its urltest group. Desktop (docker) only — no upstream mobile build; mobile gets the SS-2022 leg via stock sing-box (issue #59) |
 
 Not client protocols: **Conduit**, **Snowflake** and **MahsaNet** donate the
 server's bandwidth or configs to the Psiphon, Tor and Mahsa networks. There is
@@ -55,9 +55,9 @@ Client-only extras (supported by the client, not in the server roster): **VMess*
 
 ## Summary
 
-- **12 of the 17** client-facing protocols in the v2.5.2 roster work.
-- **5 gaps**: Snell, wstunnel, telemt, dnstt, GooseRelay. Lantern (pre-release)
-  is unsupported too.
+- **13 of the 17** client-facing protocols in the v2.5.2 roster work
+  (counting Lantern's four-protocol group as one).
+- **5 gaps**: Snell, wstunnel, telemt, dnstt, GooseRelay.
 
 Follow-up work for the gaps is tracked on the MoaV org project board, not here.
 
