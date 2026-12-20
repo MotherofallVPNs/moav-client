@@ -1318,17 +1318,20 @@ func (s *Server) addSourceToConfig(res *bundles.Result) ([]string, error) {
 
 		// The config.source tag lets the dashboard attribute the sidecar back
 		// to this bundle (Sources tab tags + the sidecar endpoint's label).
-		sidecarCfg := func(kind string) yamlMap {
+		sidecarCfgAt := func(kind string, enable bool) yamlMap {
 			sc := root.child("sidecars").child(kind)
-			var on bool
-			if n := sc.get("enabled"); n == nil || n.Decode(&on) != nil || !on {
-				sc.set("enabled", true)
-				enabled = append(enabled, kind)
+			if enable {
+				var on bool
+				if n := sc.get("enabled"); n == nil || n.Decode(&on) != nil || !on {
+					sc.set("enabled", true)
+					enabled = append(enabled, kind)
+				}
 			}
 			c := sc.child("config")
 			c.set("source", res.Name)
 			return c
 		}
+		sidecarCfg := func(kind string) yamlMap { return sidecarCfgAt(kind, true) }
 		if res.MasterDNSDomain != "" && res.MasterDNSKey != "" {
 			md := sidecarCfg("masterdns")
 			md.set("domain", res.MasterDNSDomain)
@@ -1344,7 +1347,9 @@ func (s *Server) addSourceToConfig(res *bundles.Result) ([]string, error) {
 			sidecarCfg("trusttunnel").set("source_path", relativeIfPossible(res.TrustTunnelPath))
 		}
 		if res.LanternPath != "" {
-			sidecarCfg("lantern").set("source_path", relativeIfPossible(res.LanternPath))
+			// Lantern is experimental: wire the config but never flip it on —
+			// the user opts in (dashboard toggle or sidecars.lantern.enabled).
+			sidecarCfgAt("lantern", false).set("source_path", relativeIfPossible(res.LanternPath))
 		}
 		return nil
 	})

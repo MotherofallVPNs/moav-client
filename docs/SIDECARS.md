@@ -80,7 +80,9 @@ whole group is **one** balancer endpoint (`sidecar:lantern`); failover between
 the four protocols happens inside lantern-box, invisibly to the prober.
 
 Bundle import wires `sidecars.lantern.config.source_path` to the extracted
-`lantern.json`. On startup, proxy-core copies it to
+`lantern.json` but leaves the sidecar **disabled** — Lantern is experimental,
+so you opt in with the dashboard's sidecar toggle or
+`sidecars.lantern.enabled: true`. On startup, proxy-core copies the config to
 `data/sidecar-configs/lantern/lantern.json` with one change: the server emits a
 `127.0.0.1:1080` inbound (for running lantern-box directly on a host), and the
 sidecar needs `0.0.0.0:5700` so proxy-core can reach it over `moav-net`.
