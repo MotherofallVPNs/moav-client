@@ -56,7 +56,12 @@ repo → **Settings → Secrets and variables → Actions**:
 
 Provide **one** of the config secrets; if both are set the bundle wins. The
 bundle is the fuller test: a subscription only carries the share-link protocols,
-while the zip also brings the WireGuard / AmneziaWG `.conf` files.
+while the zip also brings the WireGuard / AmneziaWG `.conf` files and the
+`lantern.json` sidecar config. When the bundle ships `lantern.json` (server has
+`ENABLE_LANTERN=true`), the run enables the lantern sidecar and asserts its
+endpoint validates — the only path that exercises the Samizdat / Reflex /
+Hysteria2X legs. A subscription or a bundle without `lantern.json` skips that
+assertion and stays green.
 
 ### Which command produces which format
 

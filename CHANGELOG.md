@@ -18,7 +18,10 @@ All notable changes to moav-client are documented here. Format loosely follows
   GeoIP downloads disabled so the sidecar never phones
   `lanterngeo.lantern.io`. Linux amd64/arm64 containers only (that includes
   Docker Desktop on macOS); mobile remains SS-2022-only via stock sing-box.
-  `tests/lantern-sidecar-test.sh` gates it in CI.
+  `tests/lantern-sidecar-test.sh` gates the build/config/listener in CI, and the
+  live `tests/e2e-client.sh` now enables the lantern sidecar and asserts its
+  endpoint validates whenever the test bundle ships `lantern.json` (skipped on
+  bundles without it).
 
 ### Fixed
 - **Docs: the AmneziaWG sidecar does work on macOS Docker Desktop.** v1.5.1 said
