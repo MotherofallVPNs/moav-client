@@ -137,14 +137,29 @@ if [[ -n "${MOAV_TEST_BUNDLE:-}" ]]; then
   log "using bundle: $sub + [${wg%, }]"
   sed -i.bak "s|^  file: \"\".*|  file: \"$sub\"|" config.yaml
   sed -i.bak "s|^  wireguard_files: \[\].*|  wireguard_files: [${wg%, }]|" config.yaml
+  # Some protocols are dialable only through their sidecar, never a stock
+  # sing-box/xray outbound: enable each when the bundle ships its config
+  # (E2E_NO_SIDECARS=1 skips). Profiles accumulate — a bundle may carry both.
+  profiles=""
   # sing-box has no AmneziaWG outbound, so that conf is only dialable through
-  # its sidecar: enable it when the bundle ships one (E2E_NO_SIDECARS=1 skips).
+  # its sidecar.
   awg=$(find "$bdir" -maxdepth 1 -type f \( -name amneziawg.conf -o -name '*-awg.conf' \) | head -1)
   if [[ -n "$awg" && -z "${E2E_NO_SIDECARS:-}" ]]; then
     sed -i.bak "/^  amneziawg:/,/source_path:/ { s|enabled: false|enabled: true|; s|source_path: \"\".*|source_path: \"$awg\"|; }" config.yaml
-    export COMPOSE_PROFILES=amneziawg
+    profiles="${profiles:+$profiles,}amneziawg"
     log "enabling the amneziawg sidecar"
   fi
+  # Lantern's Samizdat/Reflex/Hysteria2X legs exist only in lantern-box, so its
+  # lantern.json is dialable only through the lantern sidecar. The importer
+  # wires the config but leaves the sidecar off (experimental opt-in), so flip
+  # it on here when the bundle ships lantern.json.
+  lantern=$(find "$bdir" -maxdepth 1 -type f -name lantern.json | head -1)
+  if [[ -n "$lantern" && -z "${E2E_NO_SIDECARS:-}" ]]; then
+    sed -i.bak "/^  lantern:/,/source_path:/ { s|enabled: false|enabled: true|; s|source_path: \"\".*|source_path: \"$lantern\"|; }" config.yaml
+    profiles="${profiles:+$profiles,}lantern"
+    log "enabling the lantern sidecar"
+  fi
+  [[ -n "$profiles" ]] && export COMPOSE_PROFILES="$profiles"
   rm -f config.yaml.bak
 elif [[ "$MOAV_TEST_SUB_URL" =~ ^https?:// ]]; then
   log "using subscription URL from MOAV_TEST_SUB_URL"
@@ -239,6 +254,20 @@ jq -r '.endpoints[] | "\(if .Protocol == "sidecar" then .ID else .Protocol end)\
   | while IFS=$'\t' read -r proto addr st ms; do
       printf '  %s\t%s\t%s\t%s\n' "$proto" "$(mask_addr "$addr")" "$st" "$ms"; done || true
 [[ "${oks:-0}" -ge 1 ]] || fail "no endpoint validated (0 ok) — server down, bundle stale, or a client-side gap"
+
+# --- 4b. lantern sidecar: when the bundle ships lantern.json, its sidecar
+# endpoint must have validated. It's the only path that speaks the server's
+# Samizdat/Reflex/Hysteria2X legs, so a passing aggregate :1080 alone wouldn't
+# prove lantern-box itself works. Absent (non-lantern bundle) → skip, stay green.
+lan_total=$(jq '[.endpoints[] | select(.Protocol=="sidecar" and .Config.sidecar_kind=="lantern")] | length' "$RAW" 2>/dev/null || echo 0)
+if [[ "${lan_total:-0}" -ge 1 ]]; then
+  lan_ok=$(jq '[.endpoints[] | select(.Protocol=="sidecar" and .Config.sidecar_kind=="lantern" and .Status=="ok")] | length' "$RAW" 2>/dev/null || echo 0)
+  log "lantern sidecar: $lan_ok/$lan_total endpoint(s) ok"
+  [[ "${lan_ok:-0}" -ge 1 ]] || fail "lantern sidecar endpoint present but did not validate — lantern-box tunnel down (SS-2022/Samizdat/Reflex/Hysteria2X all failed)"
+  log "lantern sidecar validated ✓"
+else
+  log "no lantern sidecar endpoint in this bundle — skipping the lantern assertion"
+fi
 
 # --- 5. exit-IP: a fetch through :1080 must egress from the SERVER -----------
 log "checking the exit IP through SOCKS5 $SOCKS…"
