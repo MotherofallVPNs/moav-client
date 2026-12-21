@@ -18,7 +18,7 @@
 # the sidecar never phones lanterngeo.lantern.io. Keep them.
 #
 FROM debian:bookworm-slim AS fetch
-ARG LANTERN_BOX_VERSION=v0.0.283
+ARG LANTERN_BOX_VERSION=v0.0.285
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /dl
