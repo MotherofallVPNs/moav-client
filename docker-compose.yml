@@ -61,7 +61,7 @@ services:
   singbox:
     # Tag is driven by SINGBOX_VERSION in .env (single source, matches the MoaV
     # server). IMAGE_SINGBOX overrides the whole ref to pin/swap registries.
-    image: ${IMAGE_SINGBOX:-ghcr.io/sagernet/sing-box:v${SINGBOX_VERSION:-1.14.4}}
+    image: ${IMAGE_SINGBOX:-ghcr.io/sagernet/sing-box:v${SINGBOX_VERSION:-1.14.10}}
     entrypoint:
       - /bin/sh
       - -c
@@ -224,7 +224,7 @@ services:
     build:
       context: ./sidecars/amneziawg
       args:
-        AMNEZIAWG_GO_VERSION: "${AMNEZIAWG_GO_VERSION:-v3.1.20261116}"
+        AMNEZIAWG_GO_VERSION: "${AMNEZIAWG_GO_VERSION:-v3.1.20261221}"
         AWGTOOLS_VERSION: "${AWGTOOLS_VERSION:-v3.1.20260812}"
     profiles: [amneziawg, all-sidecars]
     mem_limit: 256m
@@ -255,7 +255,7 @@ services:
     build:
       context: ./sidecars/psiphon
       args:
-        PSIPHON_VERSION: "${PSIPHON_VERSION:-v2.0.43}"
+        PSIPHON_VERSION: "${PSIPHON_VERSION:-v2.0.44}"
     profiles: [psiphon, all-sidecars]
     mem_limit: 256m
     cpus: 0.5
