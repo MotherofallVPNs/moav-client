@@ -275,7 +275,7 @@ services:
     build:
       context: ./sidecars/lantern
       args:
-        LANTERN_BOX_VERSION: "${LANTERN_BOX_VERSION:-v0.0.275}"
+        LANTERN_BOX_VERSION: "${LANTERN_BOX_VERSION:-v0.0.283}"
     profiles: [lantern, all-sidecars]
     mem_limit: 256m
     cpus: 0.5
