@@ -40,6 +40,46 @@ func TestParseVLESS(t *testing.T) {
 	}
 }
 
+// Golden REALITY link shape emitted by the MoaV server (see MoaV
+// tests/singbox-links-test.sh). The server now carries fp=chrome (was random)
+// and a per-install SNI (here www.cloudflare.com, not a shared default) — both
+// must be taken verbatim from the link, never overridden by a client default.
+func TestParseRealityGolden(t *testing.T) {
+	cases := []struct {
+		name, uri, wantFP, wantSNI string
+	}{
+		{
+			name:    "fp=chrome (new server)",
+			uri:     "vless://550e8400-e29b-41d4-a716-446655440000@203.0.113.9:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.cloudflare.com&fp=chrome&pbk=PUBKEYbase64xyz&sid=a1b2c3d4&type=tcp#MoaV-vpn-Reality-alice",
+			wantFP:  "chrome",
+			wantSNI: "www.cloudflare.com",
+		},
+		{
+			name:    "fp=random (released server) is still parsed verbatim",
+			uri:     "vless://550e8400-e29b-41d4-a716-446655440000@203.0.113.9:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.samsung.com&fp=random&pbk=PUBKEYbase64xyz&sid=a1b2c3d4&type=tcp#MoaV-vpn-Reality-alice",
+			wantFP:  "random",
+			wantSNI: "www.samsung.com",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ep, err := ParseURI(tc.uri)
+			if err != nil {
+				t.Fatalf("ParseURI: %v", err)
+			}
+			if ep.Config["fp"] != tc.wantFP {
+				t.Errorf("fp: got %q, want %q", ep.Config["fp"], tc.wantFP)
+			}
+			if ep.Config["sni"] != tc.wantSNI {
+				t.Errorf("sni: got %q, want %q", ep.Config["sni"], tc.wantSNI)
+			}
+			if ep.Config["security"] != "reality" {
+				t.Errorf("security: got %q, want reality", ep.Config["security"])
+			}
+		})
+	}
+}
+
 func TestParseVMess(t *testing.T) {
 	payload := map[string]interface{}{
 		"add":  "vmess.example.com",
@@ -191,6 +231,49 @@ func TestParseHysteria2(t *testing.T) {
 	}
 	if ep.Config["sni"] != "hy2.example.com" {
 		t.Errorf("sni: got %q", ep.Config["sni"])
+	}
+	// No mport on a single-port link.
+	if ep.Config["mport"] != "" {
+		t.Errorf("mport: got %q, want empty", ep.Config["mport"])
+	}
+}
+
+// Golden hysteria2 link shapes emitted by the MoaV server (see MoaV
+// tests/singbox-links-test.sh). Port hopping OFF is byte-identical to released
+// servers; ON appends &mport=RANGE while keeping the base :443.
+func TestParseHysteria2Golden(t *testing.T) {
+	cases := []struct {
+		name, uri, wantMport string
+	}{
+		{
+			name: "hop off (released shape)",
+			uri:  "hysteria2://s3cr3t-pass@203.0.113.9:443?sni=vpn.example.com&obfs=salamander&obfs-password=obfs-pw#MoaV-vpn-Hysteria2-alice",
+		},
+		{
+			name:      "hop on",
+			uri:       "hysteria2://s3cr3t-pass@203.0.113.9:443?sni=vpn.example.com&obfs=salamander&obfs-password=obfs-pw&mport=20000-20050#MoaV-vpn-Hysteria2-alice",
+			wantMport: "20000-20050",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ep, err := ParseURI(tc.uri)
+			if err != nil {
+				t.Fatalf("ParseURI: %v", err)
+			}
+			if ep.Address != "203.0.113.9:443" {
+				t.Errorf("address: got %q, want 203.0.113.9:443 (base port preserved)", ep.Address)
+			}
+			if ep.Config["auth"] != "s3cr3t-pass" {
+				t.Errorf("auth: got %q", ep.Config["auth"])
+			}
+			if ep.Config["obfs"] != "salamander" || ep.Config["obfs_password"] != "obfs-pw" {
+				t.Errorf("obfs: got %q/%q", ep.Config["obfs"], ep.Config["obfs_password"])
+			}
+			if ep.Config["mport"] != tc.wantMport {
+				t.Errorf("mport: got %q, want %q", ep.Config["mport"], tc.wantMport)
+			}
+		})
 	}
 }
 

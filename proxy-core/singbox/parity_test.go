@@ -145,6 +145,13 @@ func TestOutboundPerProtocol(t *testing.T) {
 				if str(t, obfs, "type") != "salamander" || str(t, obfs, "password") != "op" {
 					t.Fatalf("hysteria2 obfs wrong: %v", obfs)
 				}
+				// No mport -> single server_port, never server_ports.
+				if _, ok := ob["server_ports"]; ok {
+					t.Fatal("hysteria2 without mport must not emit server_ports")
+				}
+				if ob["server_port"].(int) != 443 {
+					t.Fatalf("hysteria2 server_port = %v, want 443", ob["server_port"])
+				}
 			},
 		},
 		{
@@ -183,6 +190,66 @@ func TestOutboundPerProtocol(t *testing.T) {
 			}
 			if tc.check != nil {
 				tc.check(t, ob)
+			}
+		})
+	}
+}
+
+// Hysteria2 port hopping: an mport range becomes sing-box server_ports (colon
+// form), with server_port dropped since the two conflict. Shapes mirror the
+// server branch's golden hysteria2 links (tests/singbox-links-test.sh).
+func TestHysteria2PortHopping(t *testing.T) {
+	base := map[string]string{"auth": "A", "sni": "s", "obfs": "salamander", "obfs_password": "op"}
+	withMport := func(m string) subscription.Endpoint {
+		c := map[string]string{}
+		for k, v := range base {
+			c[k] = v
+		}
+		c["mport"] = m
+		return mkEP("hysteria2", "1.2.3.4:443", c)
+	}
+
+	cases := []struct {
+		name  string
+		mport string
+		want  []string // nil => expect single server_port, no server_ports
+	}{
+		{"single range", "20000-20050", []string{"20000:20050"}},
+		{"comma list", "443,5000-6000", []string{"443:443", "5000:6000"}},
+		{"single port", "20000", []string{"20000:20000"}},
+		{"empty falls back", "", nil},
+		{"garbage falls back", "notaport", nil},
+		{"out of range dropped", "70000-80000", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ob, err := outboundFromEndpoint(withMport(tc.mport))
+			if err != nil {
+				t.Fatalf("outboundFromEndpoint: %v", err)
+			}
+			if tc.want == nil {
+				if _, ok := ob["server_ports"]; ok {
+					t.Fatalf("mport %q should not emit server_ports", tc.mport)
+				}
+				if ob["server_port"].(int) != 443 {
+					t.Fatalf("server_port = %v, want 443", ob["server_port"])
+				}
+				return
+			}
+			if _, ok := ob["server_port"]; ok {
+				t.Fatal("server_ports is set, so server_port must be dropped (they conflict)")
+			}
+			got, ok := ob["server_ports"].([]string)
+			if !ok {
+				t.Fatalf("server_ports type %T, want []string", ob["server_ports"])
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("server_ports = %v, want %v", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("server_ports[%d] = %q, want %q", i, got[i], tc.want[i])
+				}
 			}
 		})
 	}
