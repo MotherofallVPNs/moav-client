@@ -342,6 +342,9 @@ func parseHysteria2(uri string) (Endpoint, error) {
 		"insecure":      q.Get("insecure"),
 		"obfs":          q.Get("obfs"),
 		"obfs_password": q.Get("obfs-password"),
+		// mport: optional port-hop range (hysteria2 scheme, e.g. "20000-20050"
+		// or a comma list). Empty for single-port links.
+		"mport": q.Get("mport"),
 	}
 	return Endpoint{
 		ID:        genID("hysteria2", u.Host),

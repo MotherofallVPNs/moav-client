@@ -490,7 +490,46 @@ func hysteria2Outbound(ep subscription.Endpoint, host string, port int) (map[str
 			"password": c["obfs_password"],
 		}
 	}
+	// Port hopping: the hysteria2 link carries mport (e.g. "20000-20050"). sing-box
+	// server_ports conflicts with server_port, so swap it in and drop the single
+	// port; absent/unparseable mport falls back to the single server_port above.
+	if sp := hysteria2ServerPorts(c["mport"]); len(sp) > 0 {
+		delete(ob, "server_port")
+		ob["server_ports"] = sp
+	}
 	return ob, nil
+}
+
+// hysteria2ServerPorts converts a hysteria2 mport value ("20000-20050", a
+// single port, or a comma list of either) into sing-box server_ports entries,
+// each a colon range "start:end". Invalid parts are skipped; an empty or wholly
+// invalid mport yields nil so the caller keeps the single server_port.
+func hysteria2ServerPorts(mport string) []string {
+	mport = strings.TrimSpace(mport)
+	if mport == "" {
+		return nil
+	}
+	var out []string
+	for _, part := range strings.Split(mport, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		lo, hi := part, part
+		if i := strings.IndexByte(part, '-'); i >= 0 {
+			lo, hi = strings.TrimSpace(part[:i]), strings.TrimSpace(part[i+1:])
+		}
+		if !validPort(lo) || !validPort(hi) {
+			continue
+		}
+		out = append(out, lo+":"+hi)
+	}
+	return out
+}
+
+func validPort(s string) bool {
+	n, err := strconv.Atoi(s)
+	return err == nil && n >= 1 && n <= 65535
 }
 
 func vmessOutbound(ep subscription.Endpoint, host string, port int) (map[string]any, error) {
