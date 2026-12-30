@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 ARG GOPROXY="https://proxy.golang.org|https://goproxy.cn|direct"
 ARG GOSUMDB=off
 ENV GOPROXY=${GOPROXY} GOSUMDB=${GOSUMDB}
-ARG PSIPHON_VERSION=v2.0.43
+ARG PSIPHON_VERSION=v2.0.44
 WORKDIR /src
 RUN git clone --branch ${PSIPHON_VERSION} --depth=1 https://github.com/Psiphon-Labs/psiphon-tunnel-core.git \
     && cd psiphon-tunnel-core/ConsoleClient \
