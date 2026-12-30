@@ -119,7 +119,7 @@ services:
     build:
       context: ./sidecars/xray
       args:
-        XRAY_VERSION: "${XRAY_VERSION:-v26.12.22}"
+        XRAY_VERSION: "${XRAY_VERSION:-v26.11.9}"
     entrypoint:
       - /bin/sh
       - -c
