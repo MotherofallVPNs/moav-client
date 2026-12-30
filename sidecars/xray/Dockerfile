@@ -46,7 +46,7 @@ RUN set -eux; \
     /xray version
 
 # Runtime stage — /bin/sh is required by the compose inline entrypoint.
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates tzdata
 COPY --from=builder /xray /usr/local/bin/xray
 RUN chmod +x /usr/local/bin/xray

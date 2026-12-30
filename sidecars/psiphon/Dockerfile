@@ -4,7 +4,7 @@
 # against a server-list / config-file mounted at /etc/psiphon/. Exposes
 # SOCKS5 on 5400 (matches the address the SidecarManager publishes).
 #
-FROM golang:1.26-bookworm AS build
+FROM golang:1.27-bookworm AS build
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 # Go-module fetch resilience — fall through proxies on a 403 (CDN rate-limit).
