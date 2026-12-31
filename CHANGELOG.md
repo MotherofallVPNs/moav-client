@@ -15,6 +15,14 @@ All notable changes to moav-client are documented here. Format loosely follows
   the balancer (which also refuses to dial them instead of treating
   `ep.Address` as a SOCKS5 server), and render in caution yellow with an
   explanatory tooltip in the dashboard.
+- **Probe latency is now measured consistently across endpoints.** SOCKS
+  probes to a `:443` target timed only the CONNECT grant, so instant-granting
+  outbounds (xray's xhttp, sing-box's lazy dialers) read a misleading ~1 ms
+  while eagerly-dialing endpoints read the real round-trip — skewing the
+  default latency strategy toward the instant-granters. The tunnel's
+  validation TLS handshake (already performed) is now included in the measured
+  latency, so every endpoint reports the same end-to-end round-trip and the
+  numbers are comparable.
 
 ## [1.6.0-rc.2] — 2026-12-31
 

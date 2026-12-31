@@ -2,8 +2,15 @@ package prober
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	crand "crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"io"
 	"log"
+	"math/big"
 	"net"
 	"strings"
 	"testing"
@@ -179,6 +186,99 @@ func slowSOCKS(t *testing.T, delay time.Duration) string {
 		}
 	}()
 	return ln.Addr().String()
+}
+
+// selfSignedCert mints a throwaway TLS cert for the mock tunnel target.
+func selfSignedCert(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), crand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "probe-test"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		DNSNames:     []string{"probe-test"},
+	}
+	der, err := x509.CreateCertificate(crand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+// socksGrantThenSlowTLS is a mock SOCKS5 proxy that grants every CONNECT
+// immediately — like an instant-granting outbound — then plays the role of a
+// TLS :443 target that waits tlsDelay before completing the handshake. The
+// client's probe therefore only observes the round-trip in the TLS step, so if
+// the measured latency includes that delay we know it's timed after the
+// handshake and not at the CONNECT grant.
+func socksGrantThenSlowTLS(t *testing.T, tlsDelay time.Duration) string {
+	t.Helper()
+	cert := selfSignedCert(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				buf := make([]byte, 262)
+				if _, err := io.ReadFull(c, buf[:3]); err != nil {
+					return
+				}
+				_, _ = c.Write([]byte{5, 0})
+				if _, err := io.ReadFull(c, buf[:4]); err != nil {
+					return
+				}
+				n := map[byte]int{1: 4, 4: 16}[buf[3]]
+				if buf[3] == 3 {
+					if _, err := io.ReadFull(c, buf[:1]); err != nil {
+						return
+					}
+					n = int(buf[0])
+				}
+				if _, err := io.ReadFull(c, buf[:n+2]); err != nil {
+					return
+				}
+				_, _ = c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}) // grant now
+				time.Sleep(tlsDelay)
+				tconn := tls.Server(c, &tls.Config{Certificates: []tls.Certificate{cert}})
+				_ = tconn.Handshake()
+				_, _ = io.Copy(io.Discard, tconn)
+			}(c)
+		}
+	}()
+	return ln.Addr().String()
+}
+
+// TestSocksConnect_LatencyIncludesTLSHandshake pins the measurement point:
+// "ok" latency for a :443 probe must include the TLS round-trip, so an
+// instant-CONNECT-granting outbound no longer reads a misleading ~1ms and the
+// latency strategy compares like with like.
+func TestSocksConnect_LatencyIncludesTLSHandshake(t *testing.T) {
+	const delay = 200 * time.Millisecond
+	addr := socksGrantThenSlowTLS(t, delay)
+	p := New()
+	p.Timeout = 3 * time.Second
+	// default target 1.1.1.1:443 → port 443 → TLS step runs
+
+	ep := subscription.Endpoint{ID: "x", Enabled: true, Config: map[string]string{"socks5_addr": addr}}
+	got := p.ProbeOne(ep)
+	if got.Status != "ok" {
+		t.Fatalf("status = %q, want ok", got.Status)
+	}
+	if got.LatencyMs < delay.Milliseconds() {
+		t.Fatalf("latency %dms < TLS delay %dms — latency not measured after the TLS handshake", got.LatencyMs, delay.Milliseconds())
+	}
 }
 
 func TestProbeOne_PerEndpointTimeout(t *testing.T) {
