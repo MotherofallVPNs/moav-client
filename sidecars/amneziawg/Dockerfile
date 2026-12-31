@@ -21,7 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 ARG GOPROXY="https://proxy.golang.org|https://goproxy.cn|direct"
 ARG GOSUMDB=off
 ENV GOPROXY=${GOPROXY} GOSUMDB=${GOSUMDB}
-ARG AMNEZIAWG_GO_VERSION=v3.1.20261116
+ARG AMNEZIAWG_GO_VERSION=v3.1.20261221
 WORKDIR /src
 RUN git clone --branch ${AMNEZIAWG_GO_VERSION} --depth=1 https://github.com/amnezia-vpn/amneziawg-go.git \
     && cd amneziawg-go \

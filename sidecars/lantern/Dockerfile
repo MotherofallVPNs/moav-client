@@ -18,7 +18,7 @@
 # the sidecar never phones lanterngeo.lantern.io. Keep them.
 #
 FROM debian:bookworm-slim AS fetch
-ARG LANTERN_BOX_VERSION=v0.0.275
+ARG LANTERN_BOX_VERSION=v0.0.291
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /dl
@@ -31,8 +31,8 @@ RUN arch="$(uname -m)"; \
       *) echo "unsupported arch $arch (lantern-box ships linux amd64/arm64 only)"; exit 1 ;; \
     esac; \
     case "${LANTERN_BOX_VERSION}/${A}" in \
-      v0.0.275/linux_amd64) EXPECTED=983c6df7d772e4d559b234db913e077d8146478144ea8c182a24a7bfa4dfe299 ;; \
-      v0.0.275/linux_arm64) EXPECTED=3c730823bd525fedbfe3cf9f61a1d36bc3cc029ab52a6c99a125ee4bf16eb533 ;; \
+      v0.0.291/linux_amd64) EXPECTED=33f0998c1d9d33377a2882300c0481add7679b661f8e8146162b41478f509353 ;; \
+      v0.0.291/linux_arm64) EXPECTED=722e73a3c3a1c90e8aa50a7e9b6e3238d24529a46286ec95c3360c719290db08 ;; \
       *) echo "no pinned SHA256 for lantern-box ${LANTERN_BOX_VERSION} ${A}; add it to sidecars/lantern/Dockerfile" >&2; exit 1 ;; \
     esac; \
     ver="${LANTERN_BOX_VERSION#v}"; \

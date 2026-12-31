@@ -11,7 +11,7 @@ services:
         # footer / `moav-client version`. The `moav-client` wrapper exports this
         # from the VERSION file; the fallback here mirrors it for a bare
         # `docker compose build` (kept in sync by tests/version-sync-test.sh).
-        MOAV_VERSION: "${MOAV_VERSION:-1.6.0-rc.1}"
+        MOAV_VERSION: "${MOAV_VERSION:-1.6.0-rc.2}"
     env_file:
       # Picks up SOCKS5_USERNAME / SOCKS5_PASSWORD / MOAV_DASHBOARD_USER /
       # MOAV_DASHBOARD_PASS for the listener and API basic-auth.
@@ -61,7 +61,7 @@ services:
   singbox:
     # Tag is driven by SINGBOX_VERSION in .env (single source, matches the MoaV
     # server). IMAGE_SINGBOX overrides the whole ref to pin/swap registries.
-    image: ${IMAGE_SINGBOX:-ghcr.io/sagernet/sing-box:v${SINGBOX_VERSION:-1.14.4}}
+    image: ${IMAGE_SINGBOX:-ghcr.io/sagernet/sing-box:v${SINGBOX_VERSION:-1.14.12}}
     entrypoint:
       - /bin/sh
       - -c
@@ -224,7 +224,7 @@ services:
     build:
       context: ./sidecars/amneziawg
       args:
-        AMNEZIAWG_GO_VERSION: "${AMNEZIAWG_GO_VERSION:-v3.1.20261116}"
+        AMNEZIAWG_GO_VERSION: "${AMNEZIAWG_GO_VERSION:-v3.1.20261221}"
         AWGTOOLS_VERSION: "${AWGTOOLS_VERSION:-v3.1.20260812}"
     profiles: [amneziawg, all-sidecars]
     mem_limit: 256m
@@ -255,7 +255,7 @@ services:
     build:
       context: ./sidecars/psiphon
       args:
-        PSIPHON_VERSION: "${PSIPHON_VERSION:-v2.0.43}"
+        PSIPHON_VERSION: "${PSIPHON_VERSION:-v2.0.44}"
     profiles: [psiphon, all-sidecars]
     mem_limit: 256m
     cpus: 0.5
@@ -275,7 +275,7 @@ services:
     build:
       context: ./sidecars/lantern
       args:
-        LANTERN_BOX_VERSION: "${LANTERN_BOX_VERSION:-v0.0.275}"
+        LANTERN_BOX_VERSION: "${LANTERN_BOX_VERSION:-v0.0.291}"
     profiles: [lantern, all-sidecars]
     mem_limit: 256m
     cpus: 0.5
