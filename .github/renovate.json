@@ -21,7 +21,7 @@
   },
   "timezone": "UTC",
   "schedule": [
-    "* 0-5 * * 1"
+    "* * * * 1"
   ],
   "prConcurrentLimit": 4,
   "prHourlyLimit": 2,
@@ -256,7 +256,7 @@
       ],
       "groupName": "image digest refresh",
       "schedule": [
-        "* 0-5 1 * *"
+        "* * 1 * *"
       ]
     },
     {
@@ -266,7 +266,7 @@
       ],
       "groupName": "github actions",
       "schedule": [
-        "* 0-5 1 * *"
+        "* * 1 * *"
       ]
     },
     {
@@ -290,7 +290,7 @@
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": [
-      "* 0-5 1 * *"
+      "* * 1 * *"
     ]
   }
 }
