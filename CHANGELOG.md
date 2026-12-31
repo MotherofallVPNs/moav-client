@@ -5,6 +5,23 @@ All notable changes to moav-client are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [1.6.0-rc.2] — 2026-12-31
+
+Second release candidate for 1.6.0. No new features over rc.1 — the Lantern sidecar is still the headline — this candidate rolls up the month's dependency updates and records two deliberate holds. A pre-release: for testers, not the stable channel.
+
+### Changed
+- **sing-box 1.14.4 → 1.14.12** (pulled sidecar image). Patch-level on the 1.14 line: no config-schema change, and the real sing-box 1.14.12 binary accepts the generated config.
+- **lantern-box v0.0.275 → v0.0.291** (prebuilt client; SHA256 pins refreshed in `sidecars/lantern/Dockerfile`).
+- **AmneziaWG-go v3.1.20261116 → v3.1.20261221** (amneziawg sidecar; `awgtools` unchanged).
+- **Psiphon tunnel-core v2.0.43 → v2.0.44** (psiphon sidecar, built from source).
+- **Base images: Go 1.26 → 1.27** (psiphon build) and **Alpine 3.24 → 3.25** (xray runtime) — picks up the upstream Go toolchain and base-image security fixes.
+- **web-ui npm lockfile refreshed** (transitive dependency updates; no app-facing change).
+- The live `tests/e2e-client.sh` now enables the lantern sidecar and asserts its endpoint validates whenever the test bundle ships `lantern.json` (test harness only; no runtime change).
+
+### Held
+- **Xray stays at v26.11.9.** v26.12.22 removed the nested VLESS `settings.vnext` outbound form that this client's xray generator and subscription parser still emit and read, so every xray config this client produces fails `xray run -test` on v26.12.22. Held pending a `vnext` → flat-`settings` migration.
+- **nginx stays at 1.30 (stable).** Renovate moved web-ui to 1.31, nginx's mainline (development) line; security fixes land on both lines, so 1.31 adds only mainline behaviour changes and no security benefit. web-ui serves a static SPA and reverse-proxies `/api` over HTTP/1.1, so none of them apply.
+
 ## [1.6.0-rc.1] — 2026-12-20
 
 First release candidate for 1.6.0. The headline is the Lantern sidecar: the bundle's `lantern.json` is now imported and run on the upstream lantern-box client, so the server's Samizdat / Reflex / Hysteria2X legs — which stock sing-box cannot speak — work on the desktop docker-compose client. Linux amd64/arm64 containers only (Docker Desktop on macOS included); mobile stays Shadowsocks-2022-only via a stock sing-box app, so the mobile half of #59 remains open. A pre-release: for testers, not the stable channel.
