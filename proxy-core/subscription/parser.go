@@ -25,6 +25,36 @@ type Endpoint struct {
 	Status    string // unknown, ok, timeout, error
 }
 
+// HasDialPath reports whether the client can actually carry traffic through
+// this endpoint. It mirrors the balancer's dialThrough: an endpoint is dialable
+// when a sidecar or sing-box/xray gave it a socks5_addr, when it is a sidecar,
+// or when its protocol can be legacy-dialed by treating ep.Address as a SOCKS5
+// server. Protocols the client has no outbound for at all (mtproxy) or that
+// need sing-box but got no socks5_addr (anytls/hysteria2/wireguard) have no
+// dial path: the balancer would fail every attempt and the prober must not
+// report them "ok".
+func (e Endpoint) HasDialPath() bool {
+	if e.Config["socks5_addr"] != "" {
+		return true
+	}
+	if e.Protocol == "sidecar" {
+		return true
+	}
+	return !protocolNeedsSocks5Addr(e.Protocol)
+}
+
+// protocolNeedsSocks5Addr lists protocols that can only be carried when a
+// sidecar, sing-box or xray has assigned a socks5_addr — there is no legacy
+// SOCKS5-to-address fallback for them. anytls/hysteria2/wireguard need
+// sing-box's crypto; mtproxy has no client outbound in either core.
+func protocolNeedsSocks5Addr(proto string) bool {
+	switch proto {
+	case "anytls", "hysteria2", "wireguard", "mtproxy":
+		return true
+	}
+	return false
+}
+
 // Label is a human-readable identifier for logs: the friendly Name (e.g.
 // "MoaV-XHTTP-beezhantest2") plus the ID for full detail. Several endpoints
 // can share a protocol (Reality/CDN/XHTTP are all vless), so the bare ID is

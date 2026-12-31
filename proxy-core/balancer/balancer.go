@@ -269,17 +269,21 @@ func dialThrough(ep *subscription.Endpoint, network, addr string) (net.Conn, err
 		return dialSOCKS5(socksAddr, network, addr)
 	}
 
-	switch ep.Protocol {
-	case "anytls", "hysteria2", "wireguard":
-		return nil, fmt.Errorf("protocol %s requires sing-box (no socks5_addr set)", ep.Protocol)
-
-	case "sidecar":
+	if ep.Protocol == "sidecar" {
 		return dialSOCKS5("127.0.0.1:1080", network, addr)
-
-	default:
-		// Legacy fallback: treat ep.Address as SOCKS5 endpoint.
-		return dialSOCKS5(ep.Address, network, addr)
 	}
+
+	// Protocols with no dial path (mtproxy, or anytls/hysteria2/wireguard that
+	// didn't get a socks5_addr) can't be carried — refuse rather than dial
+	// ep.Address as if it were a SOCKS5 server. The prober marks these
+	// "unsupported" so they're never selected, but guard here too so a stale
+	// "ok" status can't make us dial a server that can't speak SOCKS5.
+	if !ep.HasDialPath() {
+		return nil, fmt.Errorf("protocol %s has no dial path (no socks5_addr)", ep.Protocol)
+	}
+
+	// Legacy fallback: treat ep.Address as SOCKS5 endpoint.
+	return dialSOCKS5(ep.Address, network, addr)
 }
 
 // dialSOCKS5 connects to addr through a SOCKS5 proxy at proxyAddr.

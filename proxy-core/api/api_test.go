@@ -87,6 +87,70 @@ func TestEndpointPatch_RoundTrips(t *testing.T) {
 	}
 }
 
+// TestUnsupportedEndpointSurfacedTruthfully asserts an endpoint with no dial
+// path (status "unsupported") is returned verbatim by /api/endpoints and is
+// NOT tallied as healthy by /api/sources — so the dashboard shows it honestly
+// rather than as a live upstream.
+func TestUnsupportedEndpointSurfacedTruthfully(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	mustWriteFile(t, cfgPath, "subscription:\n  url: https://sub.example/x\n")
+
+	endpoints := []subscription.Endpoint{
+		{ID: "vless:1.1.1.1:443", Protocol: "vless", Address: "1.1.1.1:443", Source: "default", Enabled: true, Status: "ok", LatencyMs: 20},
+		{ID: "mtproxy:2.2.2.2:443", Protocol: "mtproxy", Address: "2.2.2.2:443", Source: "default", Enabled: true, Status: "unsupported", LatencyMs: -1},
+	}
+	_, mux := newTestMux(t, cfgPath, filepath.Join(dir, "state.json"), endpoints)
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	// /api/endpoints returns the status verbatim.
+	resp, err := http.Get(ts.URL + "/api/endpoints")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var epResp struct {
+		Endpoints []subscription.Endpoint `json:"endpoints"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&epResp); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	var mtStatus string
+	for _, e := range epResp.Endpoints {
+		if e.Protocol == "mtproxy" {
+			mtStatus = e.Status
+		}
+	}
+	if mtStatus != "unsupported" {
+		t.Fatalf("/api/endpoints mtproxy status = %q, want unsupported", mtStatus)
+	}
+
+	// /api/sources counts only the dialable endpoint as healthy.
+	resp, err = http.Get(ts.URL + "/api/sources")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var srcResp struct {
+		Sources []struct {
+			Name      string `json:"name"`
+			Endpoints int    `json:"endpoints"`
+			Healthy   int    `json:"healthy"`
+		} `json:"sources"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&srcResp); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if len(srcResp.Sources) == 0 {
+		t.Fatal("expected a source row")
+	}
+	d := srcResp.Sources[0]
+	if d.Endpoints != 2 || d.Healthy != 1 {
+		t.Fatalf("source tally = %d endpoints / %d healthy, want 2 / 1 (unsupported excluded)", d.Endpoints, d.Healthy)
+	}
+}
+
 func TestStrategySwitch(t *testing.T) {
 	dir := t.TempDir()
 	mustWriteFile(t, filepath.Join(dir, "config.yaml"), "proxy: {}\n")

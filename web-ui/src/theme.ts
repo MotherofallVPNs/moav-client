@@ -26,6 +26,9 @@ export const theme = {
 export const statusColor = (status: string): string => {
   if (status === "ok") return theme.green;
   if (status === "timeout" || status === "error") return theme.red;
+  // "unsupported" = no dial path (e.g. mtproxy the cores can't express). Not an
+  // error and not unprobed — a permanent "present but unusable", so caution yellow.
+  if (status === "unsupported") return theme.yellow;
   if (status === "unknown") return theme.textDim;
   return theme.textDim;
 };
@@ -33,5 +36,6 @@ export const statusColor = (status: string): string => {
 export const statusBg = (status: string): string => {
   if (status === "ok") return theme.greenDim;
   if (status === "timeout" || status === "error") return theme.redDim;
+  if (status === "unsupported") return theme.yellowDim;
   return "rgba(110, 118, 129, 0.15)";
 };

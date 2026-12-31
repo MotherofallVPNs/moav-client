@@ -5,6 +5,32 @@ All notable changes to moav-client are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- **The prober no longer reports an undialable endpoint as `ok`.** When the
+  config generators drop an endpoint neither sing-box nor xray can express
+  (e.g. an mtproxy entry), it keeps no `socks5_addr`; the prober used to fall
+  back to a raw TCP connect to the remote and mark it `ok`, so the balancer
+  could rank or the dashboard display a dead endpoint as healthy. Such
+  endpoints now report a distinct `unsupported` status, are never selected by
+  the balancer (which also refuses to dial them instead of treating
+  `ep.Address` as a SOCKS5 server), and render in caution yellow with an
+  explanatory tooltip in the dashboard.
+- **Probe latency is now measured consistently across endpoints.** SOCKS
+  probes to a `:443` target timed only the CONNECT grant, so instant-granting
+  outbounds (xray's xhttp, sing-box's lazy dialers) read a misleading ~1 ms
+  while eagerly-dialing endpoints read the real round-trip — skewing the
+  default latency strategy toward the instant-granters. The tunnel's
+  validation TLS handshake (already performed) is now included in the measured
+  latency, so every endpoint reports the same end-to-end round-trip and the
+  numbers are comparable.
+
+### Changed
+- **Docs: Slipstream is noted as removed.** Slipstream was removed from MoaV in
+  2.6.0 because the upstream project is archived; this client never supported
+  it. The protocol-parity table and `CLAUDE.md` now say so, and a regression
+  test confirms a bundle or subscription from an older server that still ships
+  Slipstream material imports without error and ignores it cleanly.
+
 ## [1.6.0-rc.2] — 2026-12-31
 
 Second release candidate for 1.6.0. No new features over rc.1 — the Lantern sidecar is still the headline — this candidate rolls up the month's dependency updates and records two deliberate holds. A pre-release: for testers, not the stable channel.

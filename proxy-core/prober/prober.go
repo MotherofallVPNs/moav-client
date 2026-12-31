@@ -75,8 +75,17 @@ func (p *Prober) ProbeAll(endpoints []subscription.Endpoint) []subscription.Endp
 	// off, not unhealthy.
 	var down []string
 	probedCount := 0
+	unsupportedCount := 0
 	for _, ep := range results {
 		if !ep.Enabled {
+			continue
+		}
+		// "unsupported" endpoints have no dial path; they're not transiently
+		// unhealthy, so keep them out of both numerator and denominator the
+		// same way disabled endpoints are — they'd otherwise show up as a
+		// permanent failure that no restart can clear.
+		if ep.Status == "unsupported" {
+			unsupportedCount++
 			continue
 		}
 		probedCount++
@@ -91,7 +100,10 @@ func (p *Prober) ProbeAll(endpoints []subscription.Endpoint) []subscription.Endp
 	}
 	suffix := ""
 	if disabledCount > 0 {
-		suffix = fmt.Sprintf(" (%d disabled)", disabledCount)
+		suffix += fmt.Sprintf(" (%d disabled)", disabledCount)
+	}
+	if unsupportedCount > 0 {
+		suffix += fmt.Sprintf(" (%d unsupported)", unsupportedCount)
 	}
 	if len(down) > 0 {
 		log.Printf("probe cycle: WARN %d/%d endpoints unhealthy: %s%s",
@@ -112,6 +124,19 @@ func (p *Prober) ProbeAll(endpoints []subscription.Endpoint) []subscription.Endp
 // to a raw TCP connect against ep.Address.
 func (p *Prober) ProbeOne(ep subscription.Endpoint) subscription.Endpoint {
 	updated := ep // copy
+
+	// An endpoint the client can't dial must never be reported "ok". When the
+	// config generators drop an endpoint (e.g. an mtproxy entry neither sing-box
+	// nor xray can express) it keeps no socks5_addr; a raw TCP connect to the
+	// remote would still succeed and mis-report it healthy, letting the balancer
+	// rank or display a dead endpoint as live. Mark it "unsupported" instead —
+	// the balancer only ever selects "ok" endpoints, so it's left out.
+	if !ep.HasDialPath() {
+		updated.LatencyMs = -1
+		updated.Status = "unsupported"
+		log.Printf("probe %s: status=unsupported — no dial path (protocol %s has no socks5_addr)", ep.Label(), ep.Protocol)
+		return updated
+	}
 
 	probedAddr := ep.Address
 	timeout := p.Timeout
@@ -261,31 +286,35 @@ func socksConnect(proxyAddr, target string, timeout time.Duration) (int64, strin
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	conn, derr := cdialer.DialContext(ctx, "tcp", target)
-	// Latency is measured at the CONNECT grant — i.e. tunnel establishment —
-	// NOT after the validation handshake below. Including the TLS round-trip
-	// would roughly double the reported ping for sing-box endpoints.
-	elapsed := time.Since(start).Milliseconds()
 	if derr != nil {
+		elapsed := time.Since(start).Milliseconds()
 		if isTimeout(derr) {
 			return elapsed, "timeout", derr
 		}
 		return elapsed, "error", derr
 	}
 	defer conn.Close()
-	// A granted CONNECT alone doesn't prove the tunnel works: xray's xhttp
-	// outbound grants instantly and only dials upstream on first byte, so a
-	// dead tunnel still probes ~1ms "ok". Validate with a real TLS handshake
-	// to the target when it's a :443 host (the default 1.1.1.1:443 is) — but
-	// keep it pass/fail only, don't fold its time into the latency.
+	// A granted CONNECT alone doesn't prove the tunnel works AND isn't a fair
+	// latency measure: some outbounds (xray's xhttp, sing-box's lazy dialers)
+	// grant CONNECT instantly and only dial upstream on first byte, so a dead
+	// tunnel still probes ~1ms "ok" and a live one reads ~1ms while sing-box
+	// endpoints that dial eagerly read the real round-trip. That skews the
+	// latency strategy toward the instant-granters. So when the target is a
+	// :443 host (the default 1.1.1.1:443 is) we drive a real TLS handshake
+	// through the tunnel and measure latency AT ITS COMPLETION — the same
+	// end-to-end work for every endpoint, making the numbers comparable.
 	if _, port, perr := net.SplitHostPort(target); perr == nil && port == "443" {
 		_ = conn.SetDeadline(time.Now().Add(timeout))
 		tconn := tls.Client(conn, &tls.Config{InsecureSkipVerify: true})
 		if herr := tconn.Handshake(); herr != nil {
+			elapsed := time.Since(start).Milliseconds()
 			if isTimeout(herr) {
 				return elapsed, "timeout", fmt.Errorf("tunnel TLS handshake: %w", herr)
 			}
 			return elapsed, "error", fmt.Errorf("tunnel TLS handshake: %w", herr)
 		}
 	}
-	return elapsed, "ok", nil
+	// Measured after the TLS handshake (when one ran) so "ok" latency reflects
+	// the full end-to-end tunnel round-trip, not just the CONNECT grant.
+	return time.Since(start).Milliseconds(), "ok", nil
 }

@@ -18,7 +18,7 @@ moav-client is the local client for [**MoaV — Mother of all VPNs**](https://gi
 | `proxy-core/plugins/` | Plugin engine (first-match-wins rule list) + TorrentBlocker heuristic |
 | `proxy-core/prober/` | Concurrent TCP latency prober with background loop; 10 parallel goroutines max |
 | `proxy-core/proxy/` | SOCKS5 listener (`things-go/go-socks5`, CONNECT only) and HTTP CONNECT handler; both call `pluginDecide` then `balancer.DialContext` |
-| `proxy-core/sidecars/` | Maps enabled sidecar entries (masterdns / amneziawg / trusttunnel / psiphon / tor / dnstt / slipstream) to synthetic `Endpoint` structs with `socks5_addr` set to `<docker-service>:<port>` + writes per-sidecar config files (`configgen.go`) from `config.yaml` parameters |
+| `proxy-core/sidecars/` | Maps enabled sidecar entries (masterdns / amneziawg / trusttunnel / psiphon / tor / dnstt) to synthetic `Endpoint` structs with `socks5_addr` set to `<docker-service>:<port>` + writes per-sidecar config files (`configgen.go`) from `config.yaml` parameters |
 | `proxy-core/singbox/` | Generates a sing-box config (1 SOCKS5 inbound + 1 protocol outbound per endpoint, plus 1 `endpoints[]` block per WireGuard endpoint) and rewrites `Endpoint.Config["socks5_addr"]` to point at the local sing-box port |
 | `proxy-core/state/` | Atomic JSON persistence of probe results to `data/state.json` |
 | `proxy-core/subscription/` | URI parsers for vless/vmess/trojan/anytls/ss/hysteria2/wireguard/tuic; base64-subscription decoder; HTTP fetcher |
@@ -183,10 +183,11 @@ sidecars:
       config_json: ""      # verbatim Psiphon config blob (PropagationChannelId, SponsorId, …)
   dnstt:
     enabled: false         # legacy entry (use masterdns for the active MoaV tunnel)
-  slipstream:
-    enabled: false
   tor:
     enabled: false
+  # Slipstream was removed from MoaV in 2.6.0 because the upstream project is
+  # archived. The client never supported it; a slipstream key in an old config
+  # is an unknown key and is ignored on load.
 
 singbox:
   enabled: true            # bool   — generate data/singbox.json and route endpoints through the sing-box sidecar

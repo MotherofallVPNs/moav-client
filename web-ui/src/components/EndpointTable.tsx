@@ -163,6 +163,7 @@ export default function EndpointTable({ onHealthChange, refreshTick }: Props) {
 
   const statusPill = (ep: Endpoint) => (
     <span
+      title={ep.Status === "unsupported" ? "No dial path: neither sing-box nor xray can carry this protocol, so it can't be used." : undefined}
       style={{
         display: "inline-block",
         padding: "0.15rem 0.55rem",

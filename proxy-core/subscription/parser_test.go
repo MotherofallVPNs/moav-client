@@ -275,3 +275,51 @@ func TestParseSubscription_PlainText(t *testing.T) {
 		t.Fatalf("expected 1 endpoint, got %d", len(eps))
 	}
 }
+
+// TestHasDialPath pins which endpoints the client can actually carry traffic
+// through. Protocols with no outbound (mtproxy) or that need sing-box but
+// never got a socks5_addr must report false so the prober marks them
+// "unsupported" and the balancer never selects them.
+func TestHasDialPath(t *testing.T) {
+	cases := []struct {
+		name     string
+		ep       Endpoint
+		wantPath bool
+	}{
+		{"socks5_addr set (sing-box/xray)", Endpoint{Protocol: "mtproxy", Config: map[string]string{"socks5_addr": "singbox:10800"}}, true},
+		{"sidecar", Endpoint{Protocol: "sidecar"}, true},
+		{"vless legacy fallback", Endpoint{Protocol: "vless", Address: "h:443"}, true},
+		{"vmess legacy fallback", Endpoint{Protocol: "vmess", Address: "h:443"}, true},
+		{"mtproxy no outbound", Endpoint{Protocol: "mtproxy", Address: "h:443"}, false},
+		{"anytls needs sing-box", Endpoint{Protocol: "anytls", Address: "h:443"}, false},
+		{"hysteria2 needs sing-box", Endpoint{Protocol: "hysteria2", Address: "h:443"}, false},
+		{"wireguard needs sing-box", Endpoint{Protocol: "wireguard", Address: "h:443"}, false},
+	}
+	for _, c := range cases {
+		if got := c.ep.HasDialPath(); got != c.wantPath {
+			t.Errorf("%s: HasDialPath() = %v, want %v", c.name, got, c.wantPath)
+		}
+	}
+}
+
+// TestParseSubscription_IgnoresSlipstreamLine asserts a subscription from an
+// older server that still lists a Slipstream URI imports cleanly: the
+// unsupported line is skipped and the real endpoints around it still parse.
+// Slipstream was removed from MoaV in 2.6.0 and this client never supported it.
+func TestParseSubscription_IgnoresSlipstreamLine(t *testing.T) {
+	lines := "vless://abc@a.example.com:443?type=tcp#A\n" +
+		"slipstream://secret@s.example.com:443#legacy\n" +
+		"trojan://pw@b.example.com:443#B\n"
+	eps, err := ParseSubscription(lines)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(eps) != 2 {
+		t.Fatalf("want 2 endpoints (slipstream skipped), got %d: %+v", len(eps), eps)
+	}
+	for _, e := range eps {
+		if e.Protocol == "slipstream" {
+			t.Errorf("slipstream line must not produce an endpoint: %+v", e)
+		}
+	}
+}

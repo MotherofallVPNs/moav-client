@@ -150,6 +150,54 @@ PROTOCOL_TYPE = udp
 	}
 }
 
+// TestExtract_IgnoresRemovedSlipstreamMaterial asserts a bundle from an older
+// server that still ships Slipstream files imports without error and the
+// material is ignored cleanly: the files land on disk but wire into none of
+// the recognised result fields and aren't reported as skipped-with-reason.
+// Slipstream was removed from MoaV in 2.6.0 (upstream archived) and this
+// client never supported it.
+func TestExtract_IgnoresRemovedSlipstreamMaterial(t *testing.T) {
+	base := t.TempDir()
+	zipBytes := makeZip(t, map[string]string{
+		"old-server/subscription.txt":     "vless://abc@example.com:443?type=tcp#sample",
+		"old-server/wireguard.conf":       "[Interface]\nPrivateKey = aaa\n",
+		"old-server/slipstream.json":      `{"server":"s.example.com","port":443}`,
+		"old-server/slipstream.conf":      "key = value\n",
+		"old-server/slipstream-notes.txt": "legacy slipstream material\n",
+	})
+
+	res, err := Extract(zipBytes, base, "")
+	if err != nil {
+		t.Fatalf("old bundle with slipstream material must import without error: %v", err)
+	}
+	// The real material is still wired up.
+	if !strings.HasSuffix(res.SubscriptionPath, "subscription.txt") {
+		t.Errorf("subscription not detected: %q", res.SubscriptionPath)
+	}
+	if !strings.HasSuffix(res.WireGuardConfPath, "wireguard.conf") {
+		t.Errorf("wireguard not detected: %q", res.WireGuardConfPath)
+	}
+	// Slipstream files are ignored: not reported as skipped, and not mistaken
+	// for any recognised file type.
+	if len(res.Skipped) != 0 {
+		t.Errorf("slipstream material should be silently ignored, not skipped-with-reason: %+v", res.Skipped)
+	}
+	for _, p := range []string{res.LanternPath, res.TrustTunnelPath, res.AmneziaWGConfPath} {
+		if strings.Contains(strings.ToLower(p), "slipstream") {
+			t.Errorf("slipstream file wrongly wired into a result field: %q", p)
+		}
+	}
+	for _, p := range res.XrayConfigPaths {
+		if strings.Contains(strings.ToLower(p), "slipstream") {
+			t.Errorf("slipstream.json wrongly treated as an xray config: %q", p)
+		}
+	}
+	// They are kept on disk (extracted), just unused.
+	if _, err := os.Stat(filepath.Join(base, "old-server", "slipstream.json")); err != nil {
+		t.Errorf("extracted slipstream.json should remain on disk: %v", err)
+	}
+}
+
 // Real MoaV bundles emit the TOML array form for DOMAINS and an inline
 // "# 5 = AES-256-GCM" comment after DATA_ENCRYPTION_METHOD; both must be
 // stripped or the masterdns sidecar gets a garbage domain/method.
