@@ -24,6 +24,13 @@ All notable changes to moav-client are documented here. Format loosely follows
   latency, so every endpoint reports the same end-to-end round-trip and the
   numbers are comparable.
 
+### Changed
+- **Docs: Slipstream is noted as removed.** Slipstream was removed from MoaV in
+  2.6.0 because the upstream project is archived; this client never supported
+  it. The protocol-parity table and `CLAUDE.md` now say so, and a regression
+  test confirms a bundle or subscription from an older server that still ships
+  Slipstream material imports without error and ignores it cleanly.
+
 ## [1.6.0-rc.2] — 2026-12-31
 
 Second release candidate for 1.6.0. No new features over rc.1 — the Lantern sidecar is still the headline — this candidate rolls up the month's dependency updates and records two deliberate holds. A pre-release: for testers, not the stable channel.

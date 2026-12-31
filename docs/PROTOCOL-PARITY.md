@@ -40,7 +40,7 @@ local SOCKS5 the balancer dials:
 | MasterDNS | ✅ | sidecar `:5300` | bundle `masterdns-client_config.toml` (or v1 `masterdns-instructions.txt`) → `writeMasterDNS` |
 | TrustTunnel | ✅ | sidecar `:5600` | bundle `trusttunnel.toml` → `writeTrustTunnel` |
 | dnstt | ❌ | — | No dnstt client. `sidecars/dns-tunnels/Dockerfile` is the MasterDNS image, built by both the `masterdns` and `dns-tunnels` compose services; `dns-tunnels` has no config volume, so it waits forever for a `client_config.toml`, and nothing listens on the `dns-tunnels:5301` that `sidecars/manager.go` points at. Needs a dnstt-client image and a config generator |
-| Slipstream | — | — | Removed on the server (tombstone since v2.5.0) and in the client |
+| Slipstream | — | — | Slipstream was removed from MoaV in 2.6.0 because the upstream project is archived. |
 | wstunnel (WG-over-wss) | ❌ | — | No client transport. Bundle `*-wgws.conf` is extracted and reported in the import's `result.skipped`. It shares the WireGuard key of `-wg.conf`, so the two can't run at once, and through the client's CONNECT-only SOCKS5 it would lose WireGuard's UDP advantage |
 | XDNS (Xray mKCP over DNS) | ✅ | xray, bundle `xdns-config.json` / `xdns-direct-config.json` passed through | **Imported disabled**: on Xray endpoints the prober times only the local CONNECT grant, so XDNS reads a few ms and the latency strategy would send everything through a ~24-60 kbit/s DNS tunnel. Enable it when only DNS gets out ([README](../README.md#xdns-dns-only-fallback)) |
 | GooseRelay | ❌ | — | no client path |

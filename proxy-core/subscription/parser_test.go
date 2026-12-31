@@ -301,3 +301,25 @@ func TestHasDialPath(t *testing.T) {
 		}
 	}
 }
+
+// TestParseSubscription_IgnoresSlipstreamLine asserts a subscription from an
+// older server that still lists a Slipstream URI imports cleanly: the
+// unsupported line is skipped and the real endpoints around it still parse.
+// Slipstream was removed from MoaV in 2.6.0 and this client never supported it.
+func TestParseSubscription_IgnoresSlipstreamLine(t *testing.T) {
+	lines := "vless://abc@a.example.com:443?type=tcp#A\n" +
+		"slipstream://secret@s.example.com:443#legacy\n" +
+		"trojan://pw@b.example.com:443#B\n"
+	eps, err := ParseSubscription(lines)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(eps) != 2 {
+		t.Fatalf("want 2 endpoints (slipstream skipped), got %d: %+v", len(eps), eps)
+	}
+	for _, e := range eps {
+		if e.Protocol == "slipstream" {
+			t.Errorf("slipstream line must not produce an endpoint: %+v", e)
+		}
+	}
+}
