@@ -149,3 +149,36 @@ func TestParseMoaVBundle_CDNHttpupgrade(t *testing.T) {
 		t.Errorf("httpupgrade CDN: net=%q host=%q addr=%q", e.Config["net"], e.Config["host"], e.Address)
 	}
 }
+
+// The server bundle's REALITY record now carries fp=chrome as a per-record
+// override (MoaV tests/moav-bundle-test.sh); it must reach the endpoint.
+func TestParseMoaVBundle_RealityFingerprint(t *testing.T) {
+	eps, err := ParseMoaVBundle("moav://uid@1.2.3.4?pbk=PK&sid=deadbeef&fp=firefox" +
+		"&p=reality,443,sni=update.example.com,flow=xtls-rprx-vision,fp=chrome#L")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(eps) != 1 {
+		t.Fatalf("want 1 endpoint, got %d", len(eps))
+	}
+	// Per-record fp=chrome wins over the shared fp=firefox.
+	if eps[0].Config["fp"] != "chrome" {
+		t.Errorf("reality fp: got %q, want chrome", eps[0].Config["fp"])
+	}
+}
+
+// A bundle hy2 record may carry an mport range; it must survive onto the
+// materialised hysteria2 endpoint (the standalone parser then captures it).
+func TestParseMoaVBundle_Hy2Mport(t *testing.T) {
+	eps, err := ParseMoaVBundle("moav://uid@1.2.3.4?pw=p" +
+		"&p=hy2,443,sni=tls.example.com,obfs=salamander,obfs_pw=o,mport=20000-20050#L")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(eps) != 1 {
+		t.Fatalf("want 1 endpoint, got %d", len(eps))
+	}
+	if eps[0].Config["mport"] != "20000-20050" {
+		t.Errorf("hy2 mport: got %q, want 20000-20050", eps[0].Config["mport"])
+	}
+}

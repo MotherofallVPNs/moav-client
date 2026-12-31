@@ -161,6 +161,10 @@ func expandProto(rec, defaultHost, userTag, label string, shared map[string]stri
 				params = append(params, "obfs-password="+url.QueryEscape(merged["obfs_pw"]))
 			}
 		}
+		// Optional port-hop range, if a bundle carries one (shared or per-record).
+		if merged["mport"] != "" {
+			params = append(params, "mport="+url.QueryEscape(merged["mport"]))
+		}
 		uri := fmt.Sprintf("hysteria2://%s@%s:%s?%s#%s-hy2",
 			url.QueryEscape(auth), hostOverride, port, strings.Join(params, "&"), label)
 		return ParseURI(uri)
