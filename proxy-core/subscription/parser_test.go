@@ -275,3 +275,29 @@ func TestParseSubscription_PlainText(t *testing.T) {
 		t.Fatalf("expected 1 endpoint, got %d", len(eps))
 	}
 }
+
+// TestHasDialPath pins which endpoints the client can actually carry traffic
+// through. Protocols with no outbound (mtproxy) or that need sing-box but
+// never got a socks5_addr must report false so the prober marks them
+// "unsupported" and the balancer never selects them.
+func TestHasDialPath(t *testing.T) {
+	cases := []struct {
+		name     string
+		ep       Endpoint
+		wantPath bool
+	}{
+		{"socks5_addr set (sing-box/xray)", Endpoint{Protocol: "mtproxy", Config: map[string]string{"socks5_addr": "singbox:10800"}}, true},
+		{"sidecar", Endpoint{Protocol: "sidecar"}, true},
+		{"vless legacy fallback", Endpoint{Protocol: "vless", Address: "h:443"}, true},
+		{"vmess legacy fallback", Endpoint{Protocol: "vmess", Address: "h:443"}, true},
+		{"mtproxy no outbound", Endpoint{Protocol: "mtproxy", Address: "h:443"}, false},
+		{"anytls needs sing-box", Endpoint{Protocol: "anytls", Address: "h:443"}, false},
+		{"hysteria2 needs sing-box", Endpoint{Protocol: "hysteria2", Address: "h:443"}, false},
+		{"wireguard needs sing-box", Endpoint{Protocol: "wireguard", Address: "h:443"}, false},
+	}
+	for _, c := range cases {
+		if got := c.ep.HasDialPath(); got != c.wantPath {
+			t.Errorf("%s: HasDialPath() = %v, want %v", c.name, got, c.wantPath)
+		}
+	}
+}

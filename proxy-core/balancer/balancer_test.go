@@ -6,6 +6,7 @@ import (
 	"net"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -160,6 +161,48 @@ func TestPickDefaultStrategyPicksFirst(t *testing.T) {
 	}
 	if got.ID != "first" {
 		t.Fatalf("unknown strategy should pick the first live endpoint, got %q", got.ID)
+	}
+}
+
+// TestDialThroughRefusesNoDialPath asserts dialThrough refuses protocols with
+// no dial path instead of dialing ep.Address as if it were a SOCKS5 server.
+// Before the fix, mtproxy fell through to the legacy SOCKS5-to-address case.
+func TestDialThroughRefusesNoDialPath(t *testing.T) {
+	for _, proto := range []string{"mtproxy", "anytls", "hysteria2", "wireguard"} {
+		e := subscription.Endpoint{Protocol: proto, Address: "1.2.3.4:443"}
+		if _, err := dialThrough(&e, "tcp", "example.com:443"); err == nil {
+			t.Errorf("%s with no socks5_addr: dialThrough returned nil error, want refusal", proto)
+		}
+	}
+	// With a socks5_addr the same protocol IS dialable (dial target is bogus so
+	// the SOCKS handshake fails, but it must be ATTEMPTED, not refused outright).
+	e := subscription.Endpoint{Protocol: "mtproxy", Config: map[string]string{"socks5_addr": "127.0.0.1:1"}}
+	if _, err := dialThrough(&e, "tcp", "example.com:443"); err != nil {
+		if strings.Contains(err.Error(), "no dial path") {
+			t.Errorf("socks5_addr-pinned endpoint must not be refused as no-dial-path: %v", err)
+		}
+	}
+}
+
+// TestPickSkipsUnsupported asserts "unsupported" endpoints are never selected
+// even when they're the only non-error candidates — Pick keys on status=="ok".
+func TestPickSkipsUnsupported(t *testing.T) {
+	b := New(StrategyLatency)
+	b.SetEndpoints([]subscription.Endpoint{
+		ep("dead", status("unsupported"), latency(1)), // fastest but unusable
+		ep("live", latency(50)),
+	})
+	got, err := b.Pick()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != "live" {
+		t.Fatalf("Pick returned %q, want live (unsupported must be skipped)", got.ID)
+	}
+	// Only-unsupported pool → no live endpoint.
+	b.SetEndpoints([]subscription.Endpoint{ep("dead", status("unsupported"))})
+	if _, err := b.Pick(); !errors.Is(err, ErrNoEndpoints) {
+		t.Fatalf("Pick with only unsupported: err = %v, want ErrNoEndpoints", err)
 	}
 }
 

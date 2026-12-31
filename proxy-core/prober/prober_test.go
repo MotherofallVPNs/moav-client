@@ -55,6 +55,88 @@ func TestProbeAll_SkipsDisabled(t *testing.T) {
 	}
 }
 
+// TestProbeOne_UndialableNeverOk asserts the prober reports "unsupported" (not
+// "ok") for an endpoint with no dial path — e.g. an mtproxy entry neither core
+// can express, left with no socks5_addr. A raw TCP connect to its reachable
+// address would otherwise mis-report it healthy. The remote here is a live TCP
+// listener precisely to prove we DON'T fall back to probing it.
+func TestProbeOne_UndialableNeverOk(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+
+	p := New()
+	ep := subscription.Endpoint{
+		ID:       "mtproxy:" + ln.Addr().String(),
+		Protocol: "mtproxy",
+		Address:  ln.Addr().String(), // reachable, but not a dial path
+		Enabled:  true,
+	}
+	got := p.ProbeOne(ep)
+	if got.Status != "unsupported" {
+		t.Fatalf("undialable endpoint status = %q, want unsupported", got.Status)
+	}
+	if got.LatencyMs != -1 {
+		t.Fatalf("undialable endpoint latency = %d, want -1", got.LatencyMs)
+	}
+}
+
+// TestProbeAll_UnsupportedNotUnhealthy asserts endpoints with no dial path are
+// kept out of the cycle summary's unhealthy numerator/denominator (like
+// disabled ones) and reported under an "(N unsupported)" suffix instead of
+// flagging the whole cycle WARN.
+func TestProbeAll_UnsupportedNotUnhealthy(t *testing.T) {
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(prev)
+
+	p := New()
+	p.Target = "127.0.0.1:80" // not :443, so the mock SOCKS needs no TLS
+
+	ok := subscription.Endpoint{
+		ID: "ok:x", Protocol: "vless", Enabled: true,
+		Config: map[string]string{"socks5_addr": liveSOCKS(t)},
+	}
+	unsupported := subscription.Endpoint{
+		ID: "mtproxy:y", Protocol: "mtproxy", Address: "example.invalid:443", Enabled: true,
+	}
+
+	results := p.ProbeAll([]subscription.Endpoint{ok, unsupported})
+
+	var statuses = map[string]string{}
+	for _, r := range results {
+		statuses[r.ID] = r.Status
+	}
+	if statuses["mtproxy:y"] != "unsupported" {
+		t.Fatalf("mtproxy status = %q, want unsupported", statuses["mtproxy:y"])
+	}
+	out := buf.String()
+	if strings.Contains(out, "endpoints unhealthy") {
+		t.Errorf("unsupported endpoint must not flag the cycle unhealthy; got: %s", out)
+	}
+	if !strings.Contains(out, "unsupported)") {
+		t.Errorf("cycle summary should note the unsupported count; got: %s", out)
+	}
+}
+
+// liveSOCKS starts a mock SOCKS5 proxy that grants every CONNECT immediately.
+func liveSOCKS(t *testing.T) string {
+	t.Helper()
+	return slowSOCKS(t, 0)
+}
+
 // slowSOCKS answers the SOCKS5 greeting at once and the CONNECT after delay,
 // like Xray's XDNS outbound does under a slow handshake.
 func slowSOCKS(t *testing.T, delay time.Duration) string {

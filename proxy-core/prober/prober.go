@@ -75,8 +75,17 @@ func (p *Prober) ProbeAll(endpoints []subscription.Endpoint) []subscription.Endp
 	// off, not unhealthy.
 	var down []string
 	probedCount := 0
+	unsupportedCount := 0
 	for _, ep := range results {
 		if !ep.Enabled {
+			continue
+		}
+		// "unsupported" endpoints have no dial path; they're not transiently
+		// unhealthy, so keep them out of both numerator and denominator the
+		// same way disabled endpoints are — they'd otherwise show up as a
+		// permanent failure that no restart can clear.
+		if ep.Status == "unsupported" {
+			unsupportedCount++
 			continue
 		}
 		probedCount++
@@ -91,7 +100,10 @@ func (p *Prober) ProbeAll(endpoints []subscription.Endpoint) []subscription.Endp
 	}
 	suffix := ""
 	if disabledCount > 0 {
-		suffix = fmt.Sprintf(" (%d disabled)", disabledCount)
+		suffix += fmt.Sprintf(" (%d disabled)", disabledCount)
+	}
+	if unsupportedCount > 0 {
+		suffix += fmt.Sprintf(" (%d unsupported)", unsupportedCount)
 	}
 	if len(down) > 0 {
 		log.Printf("probe cycle: WARN %d/%d endpoints unhealthy: %s%s",
@@ -112,6 +124,19 @@ func (p *Prober) ProbeAll(endpoints []subscription.Endpoint) []subscription.Endp
 // to a raw TCP connect against ep.Address.
 func (p *Prober) ProbeOne(ep subscription.Endpoint) subscription.Endpoint {
 	updated := ep // copy
+
+	// An endpoint the client can't dial must never be reported "ok". When the
+	// config generators drop an endpoint (e.g. an mtproxy entry neither sing-box
+	// nor xray can express) it keeps no socks5_addr; a raw TCP connect to the
+	// remote would still succeed and mis-report it healthy, letting the balancer
+	// rank or display a dead endpoint as live. Mark it "unsupported" instead —
+	// the balancer only ever selects "ok" endpoints, so it's left out.
+	if !ep.HasDialPath() {
+		updated.LatencyMs = -1
+		updated.Status = "unsupported"
+		log.Printf("probe %s: status=unsupported — no dial path (protocol %s has no socks5_addr)", ep.Label(), ep.Protocol)
+		return updated
+	}
 
 	probedAddr := ep.Address
 	timeout := p.Timeout

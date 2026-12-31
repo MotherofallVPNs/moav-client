@@ -5,6 +5,17 @@ All notable changes to moav-client are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- **The prober no longer reports an undialable endpoint as `ok`.** When the
+  config generators drop an endpoint neither sing-box nor xray can express
+  (e.g. an mtproxy entry), it keeps no `socks5_addr`; the prober used to fall
+  back to a raw TCP connect to the remote and mark it `ok`, so the balancer
+  could rank or the dashboard display a dead endpoint as healthy. Such
+  endpoints now report a distinct `unsupported` status, are never selected by
+  the balancer (which also refuses to dial them instead of treating
+  `ep.Address` as a SOCKS5 server), and render in caution yellow with an
+  explanatory tooltip in the dashboard.
+
 ## [1.6.0-rc.2] — 2026-12-31
 
 Second release candidate for 1.6.0. No new features over rc.1 — the Lantern sidecar is still the headline — this candidate rolls up the month's dependency updates and records two deliberate holds. A pre-release: for testers, not the stable channel.
